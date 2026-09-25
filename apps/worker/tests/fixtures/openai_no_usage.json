@@ -1,0 +1,14 @@
+{
+  "id": "chatcmpl-nousage",
+  "object": "chat.completion",
+  "created": 1758800000,
+  "model": "llama3.2",
+  "choices": [
+    {
+      "index": 0,
+      "message": {"role": "assistant", "content": "hello"},
+      "finish_reason": "stop",
+      "logprobs": null
+    }
+  ]
+}
