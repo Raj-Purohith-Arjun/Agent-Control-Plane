@@ -4,6 +4,7 @@
 
 ## How to work in this repo
 - Build plan: we are executing a 14-step plan. Steps 0-2 are done (scaffold + contracts). Do one step at a time.
+- The build plan is in @docs/build-plan.md. When I say 'implement Step N', use that step's Prompt and Verify block as the spec and acceptance criteria.
 - Before changing code for a step: restate the acceptance criteria, then write/adjust tests first.
 - Commands:
   - Python tests: `uv run pytest -q`
