@@ -129,11 +129,11 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 ## Day 3 — sandbox and OpenTelemetry
 
 ### S12 — sandbox runner, honestly scoped
-- [ ] `docker run --rm --network none --read-only --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --cpus 0.5 --tmpfs /tmp:size=16m,noexec` + wall-clock timeout + output byte cap.
-- [ ] `SANDBOX_RUNTIME=runc|runsc` — gVisor (`runsc`) documented as the stronger boundary for genuinely untrusted code; plain `runc` is the floor, not a strong boundary.
-- [ ] Graceful degrade: no Docker socket → sandbox tools return a typed `ToolResult(ok=False)`, the run still completes. The hosted demo has no Docker socket.
-- [ ] `THREAT_MODEL.md`: what the boundary stops, what it does not (shared kernel on `runc`), why no secrets are mounted, egress policy.
-- [ ] Tests: network denied; root filesystem write denied; fork bomb killed by `--pids-limit`; infinite loop killed by timeout; output truncated.
+- [x] `docker run --rm --network none --read-only --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --cpus 0.5 --tmpfs /tmp:size=16m,noexec` + wall-clock timeout + output byte cap.
+- [x] `SANDBOX_RUNTIME=runc|runsc` — gVisor (`runsc`) documented as the stronger boundary for genuinely untrusted code; plain `runc` is the floor, not a strong boundary.
+- [x] Graceful degrade: no Docker socket → sandbox tools return a typed `ToolResult(ok=False)`, the run still completes. The hosted demo has no Docker socket.
+- [x] `THREAT_MODEL.md`: what the boundary stops, what it does not (shared kernel on `runc`), why no secrets are mounted, egress policy.
+- [x] Tests: network denied; root filesystem write denied; fork bomb killed by `--pids-limit`; infinite loop killed by timeout; output truncated.
 
 **Accept:** all 5 sandbox isolation tests pass and no-Docker-socket degrades to `ToolResult(ok=False)`.
 

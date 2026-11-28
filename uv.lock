@@ -895,6 +895,12 @@ wheels = [
 name = "sandbox"
 version = "0.1.0"
 source = { editable = "apps/sandbox" }
+dependencies = [
+    { name = "contracts" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "contracts", editable = "packages/contracts" }]
 
 [[package]]
 name = "sniffio"
@@ -981,6 +987,7 @@ dependencies = [
     { name = "openai" },
     { name = "pydantic" },
     { name = "redis" },
+    { name = "sandbox" },
 ]
 
 [package.metadata]
@@ -991,4 +998,5 @@ requires-dist = [
     { name = "openai", specifier = ">=3.19.2" },
     { name = "pydantic", specifier = ">=2.11.9" },
     { name = "redis", specifier = ">=6.4.0" },
+    { name = "sandbox", editable = "apps/sandbox" },
 ]
