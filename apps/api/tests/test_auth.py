@@ -1,8 +1,11 @@
+import base64
+import json
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+import jwt
 import pytest
 from api.app import app, get_run_owner_lookup
 from api.auth import mint_token
@@ -115,3 +118,72 @@ def test_dev_token_script_mints_tokens_for_three_demo_tenants() -> None:
     assert len(lines) == 3
     for line in lines:
         assert line.count(".") == 2
+
+
+async def test_alg_none_token_returns_401() -> None:
+    def _b64(obj: dict[str, object]) -> str:
+        raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    header = _b64({"alg": "none", "typ": "JWT"})
+    payload = _b64(
+        {
+            "sub": "tenant_a",
+            "tenant_id": "tenant_a",
+            "scopes": ["runs:read"],
+            "exp": int(time.time()) + 3600,
+        }
+    )
+    token = f"{header}.{payload}."
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/v1/runs/run_1",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 401
+
+
+async def test_token_missing_exp_returns_401() -> None:
+    token = jwt.encode(
+        {
+            "sub": "tenant_a",
+            "tenant_id": "tenant_a",
+            "scopes": ["runs:read"],
+        },
+        SECRET,
+        algorithm="HS256",
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/v1/runs/run_1",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 401
+
+
+async def test_token_with_unsafe_tenant_id_returns_401() -> None:
+    token = jwt.encode(
+        {
+            "sub": "acme:evil",
+            "tenant_id": "acme:evil",
+            "scopes": ["runs:read"],
+            "exp": int(time.time()) + 3600,
+        },
+        SECRET,
+        algorithm="HS256",
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/v1/runs/run_1",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 401

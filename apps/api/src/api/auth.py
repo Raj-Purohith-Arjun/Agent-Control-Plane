@@ -8,7 +8,6 @@ from typing import Annotated, Any
 import jwt
 from contracts._types import ContractModel, SafeId
 from fastapi import Depends, Header, HTTPException, status
-from jwt import InvalidTokenError
 from pydantic import ValidationError
 
 
@@ -51,7 +50,7 @@ def decode_token(token: str, secret: str) -> TenantContext:
             algorithms=["HS256"],
             options={"require": ["exp"]},
         )
-    except InvalidTokenError as exc:
+    except jwt.PyJWTError as exc:
         raise unauthorized from exc
 
     if not isinstance(payload, dict):
