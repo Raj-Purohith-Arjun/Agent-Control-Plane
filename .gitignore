@@ -5,3 +5,5 @@ __pycache__/
 apps/web/node_modules/
 apps/web/.next/
 .pnpm-store/
+# point-in-time decision record; canonical copy lives outside the repo
+audit-and-restart-plan-2026-11.md

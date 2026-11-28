@@ -61,9 +61,9 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 ## Day 1 — the spine: tenancy, run CRUD, event log
 
 ### S4 — Redis keyspace, in exactly one place
-- [ ] `packages/contracts/src/contracts/keys.py` (or `apps/api/.../keys.py` if contracts must stay dependency-free): the **only** module that builds Redis keys.
-- [ ] Keys: `t:{tenant}:run:{run_id}` (hash), `:events` (stream), `t:{tenant}:queue` (stream), `t:{tenant}:lease:{run_id}`, `t:{tenant}:quota:{window}`, `t:{tenant}:idem:{key}`.
-- [ ] Test: every public key function, over a generated set of tenant ids, starts with `t:{tenant_id}:`. Test: a `tenant_id` that could escape the prefix is rejected by `SafeId` (already enforced in `_types.py`).
+- [x] `packages/contracts/src/contracts/keys.py` (or `apps/api/.../keys.py` if contracts must stay dependency-free): the **only** module that builds Redis keys.
+- [x] Keys: `t:{tenant}:run:{run_id}` (hash), `:events` (stream), `t:{tenant}:queue` (stream), `t:{tenant}:lease:{run_id}`, `t:{tenant}:quota:{window}`, `t:{tenant}:idem:{key}`.
+- [x] Test: every public key function, over a generated set of tenant ids, starts with `t:{tenant_id}:`. Test: a `tenant_id` that could escape the prefix is rejected by `SafeId` (already enforced in `_types.py`).
 
 **Accept:** `grep -rn '"t:' --include=*.py` matches only `keys.py` and its test.
 
