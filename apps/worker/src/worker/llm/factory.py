@@ -3,12 +3,13 @@ from collections.abc import Mapping
 
 from worker.llm.anthropic_client import AnthropicLLM
 from worker.llm.errors import LLMConfigError, MissingAPIKeyError
+from worker.llm.gemini_client import DEFAULT_GEMINI_MODEL, GeminiProvider
 from worker.llm.openai_client import OpenAILLM
 from worker.llm.protocol import LLMClient
 from worker.llm.scripted import ScriptedLLM
 from worker.llm.scripts import DEFAULT_SCRIPT, get_script
 
-PROVIDERS = ("scripted", "anthropic", "openai", "ollama")
+PROVIDERS = ("scripted", "anthropic", "openai", "ollama", "gemini")
 DEFAULT_PROVIDER = "scripted"
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434/v1"
 # Ollama ignores the key, but the OpenAI SDK refuses to start without one.
@@ -36,6 +37,12 @@ def get_llm_client(env: Mapping[str, str] | None = None) -> LLMClient:
         )
     if provider == "scripted":
         return ScriptedLLM(get_script(_get(env, "LLM_SCRIPT") or DEFAULT_SCRIPT))
+    if provider == "gemini":
+        key = _require_key(env, "GEMINI_API_KEY", provider)
+        return GeminiProvider.from_config(
+            api_key=key,
+            model=_get(env, "LLM_MODEL") or DEFAULT_GEMINI_MODEL,
+        )
 
     model = _get(env, "LLM_MODEL")
     if not model:

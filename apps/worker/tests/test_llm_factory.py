@@ -3,11 +3,13 @@ from pathlib import Path
 
 import pytest
 from worker.llm import (
+    DEFAULT_GEMINI_MODEL,
     DEFAULT_SCRIPT,
     SDK_MAX_RETRIES,
     SDK_TIMEOUT_S,
     AnthropicLLM,
     ChatMessage,
+    GeminiProvider,
     LLMConfigError,
     MissingAPIKeyError,
     OpenAILLM,
@@ -70,7 +72,11 @@ def test_ollama_default_base_url() -> None:
 
 @pytest.mark.parametrize(
     ("provider", "key_var"),
-    [("anthropic", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY")],
+    [
+        ("anthropic", "ANTHROPIC_API_KEY"),
+        ("openai", "OPENAI_API_KEY"),
+        ("gemini", "GEMINI_API_KEY"),
+    ],
 )
 @pytest.mark.parametrize("key_value", [None, "", "   "])
 def test_missing_api_key_is_clear(
@@ -83,6 +89,25 @@ def test_missing_api_key_is_clear(
         get_llm_client(env)
     assert key_var in str(exc.value)
     assert provider in str(exc.value)
+
+
+def test_gemini_provider_defaults_to_flash_lite() -> None:
+    client = get_llm_client({"LLM_PROVIDER": "gemini", "GEMINI_API_KEY": "gk"})
+    assert isinstance(client, GeminiProvider)
+    assert client.model == DEFAULT_GEMINI_MODEL
+    assert DEFAULT_GEMINI_MODEL == "gemini-2.5-flash-lite"
+
+
+def test_gemini_provider_accepts_explicit_model() -> None:
+    client = get_llm_client(
+        {
+            "LLM_PROVIDER": "gemini",
+            "LLM_MODEL": "gemini-2.5-flash",
+            "GEMINI_API_KEY": "gk",
+        }
+    )
+    assert isinstance(client, GeminiProvider)
+    assert client.model == "gemini-2.5-flash"
 
 
 def test_missing_api_key_is_a_config_error() -> None:
@@ -119,11 +144,11 @@ def test_scripted_unknown_script_is_config_error() -> None:
 
 def test_unknown_provider() -> None:
     with pytest.raises(LLMConfigError) as exc:
-        get_llm_client({"LLM_PROVIDER": "gemini", "LLM_MODEL": "m"})
+        get_llm_client({"LLM_PROVIDER": "bedrock", "LLM_MODEL": "m"})
     message = str(exc.value)
     assert "LLM_PROVIDER" in message
-    assert "gemini" in message
-    for valid in ("scripted", "anthropic", "openai", "ollama"):
+    assert "bedrock" in message
+    for valid in ("scripted", "anthropic", "openai", "ollama", "gemini"):
         assert valid in message
 
 

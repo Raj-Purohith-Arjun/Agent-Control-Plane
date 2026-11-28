@@ -103,8 +103,8 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** racing-worker and stale-fence rejection tests pass.
 
 ### S9 — provider abstraction (`GeminiProvider` alongside `ScriptedLLM`)
-- [ ] Add a `GeminiProvider` (Flash-Lite default) implementing the existing `LLMClient` protocol alongside `AnthropicLLM`/`OpenAILLM` behind `LLM_PROVIDER=`; `ScriptedLLM` already serves the role `PLAN.md` called `FakeProvider` — no rename needed. Keys live in the worker only — never in the sandbox.
-- [ ] Tests: provider contract suite runs against `ScriptedLLM`; Gemini tests are `@pytest.mark.skipif(no key)`.
+- [x] Add a `GeminiProvider` (Flash-Lite default) implementing the existing `LLMClient` protocol alongside `AnthropicLLM`/`OpenAILLM` behind `LLM_PROVIDER=`; `ScriptedLLM` already serves the role `PLAN.md` called `FakeProvider` — no rename needed. Keys live in the worker only — never in the sandbox.
+- [x] Tests: provider contract suite runs against `ScriptedLLM`; Gemini tests are `@pytest.mark.skipif(no key)`.
 
 **Accept:** `get_llm_client` selects `GeminiProvider` for `LLM_PROVIDER=gemini` and contract tests pass against `ScriptedLLM`.
 
