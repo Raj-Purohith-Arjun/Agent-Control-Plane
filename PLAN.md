@@ -109,10 +109,10 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** `get_llm_client` selects `GeminiProvider` for `LLM_PROVIDER=gemini` and contract tests pass against `ScriptedLLM`.
 
 ### S10 — the loop and every halt reason
-- [ ] Step loop emitting all 13 existing `EventType` values: `run.started`, `step.started`, `llm.request`, `llm.response`, `tool.call`, `tool.result`, `tool.error`, `checkpoint.saved`, then one terminal event.
-- [ ] Implement every `HaltReason` already declared in `enums.py`: `max_steps`, `max_wall_clock`, `max_tokens`, `loop_detected` (sliding window of `loop_window`, trip at `loop_repeat_threshold` — both already in `RunConfig`), `cancelled`, `error`.
-- [ ] Checkpoint `RunState` + message history every step; resume from checkpoint after a simulated worker kill.
-- [ ] Tests: **one test per halt reason**, each asserting the terminal event and `halt_reason`. Test: SIGKILL the worker mid-run, a new worker resumes from the last checkpoint without repeating a side effect.
+- [x] Step loop emitting all 13 existing `EventType` values: `run.started`, `step.started`, `llm.request`, `llm.response`, `tool.call`, `tool.result`, `tool.error`, `checkpoint.saved`, then one terminal event.
+- [x] Implement every `HaltReason` already declared in `enums.py`: `max_steps`, `max_wall_clock`, `max_tokens`, `loop_detected` (sliding window of `loop_window`, trip at `loop_repeat_threshold` — both already in `RunConfig`), `cancelled`, `error`.
+- [x] Checkpoint `RunState` + message history every step; resume from checkpoint after a simulated worker kill.
+- [x] Tests: **one test per halt reason**, each asserting the terminal event and `halt_reason`. Test: SIGKILL the worker mid-run, a new worker resumes from the last checkpoint without repeating a side effect.
 
 **Accept:** all 6 halt-reason tests and mid-run SIGKILL checkpoint-resume test pass.
 
