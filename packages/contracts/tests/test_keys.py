@@ -38,6 +38,7 @@ def test_public_key_functions_cover_expected_keyspace() -> None:
         "tenant_runs_key",
         "lease_key",
         "fence_key",
+        "checkpoint_key",
         "quota_key",
         "idempotency_key",
     }
@@ -62,6 +63,7 @@ def test_key_formats_match_contract() -> None:
     assert keys.tenant_runs_key("acme") == "t:acme:runs"
     assert keys.lease_key("acme", "run_1") == "t:acme:lease:run_1"
     assert keys.fence_key("acme", "run_1") == "t:acme:fence:run_1"
+    assert keys.checkpoint_key("acme", "run_1") == "t:acme:checkpoint:run_1"
     assert keys.quota_key("acme", "2026-11-27-23") == "t:acme:quota:2026-11-27-23"
     assert keys.idempotency_key("acme", "abc123") == "t:acme:idem:abc123"
 
