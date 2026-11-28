@@ -977,6 +977,7 @@ source = { editable = "apps/worker" }
 dependencies = [
     { name = "anthropic" },
     { name = "contracts" },
+    { name = "httpx" },
     { name = "openai" },
     { name = "pydantic" },
     { name = "redis" },
@@ -986,6 +987,7 @@ dependencies = [
 requires-dist = [
     { name = "anthropic", specifier = ">=1.8.0" },
     { name = "contracts", editable = "packages/contracts" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "openai", specifier = ">=3.19.2" },
     { name = "pydantic", specifier = ">=2.11.9" },
     { name = "redis", specifier = ">=6.4.0" },

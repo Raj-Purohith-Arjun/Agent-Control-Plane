@@ -12,6 +12,13 @@ from worker.llm.errors import (
     ScriptExhaustedError,
 )
 from worker.llm.factory import get_llm_client
+from worker.llm.gemini_client import (
+    DEFAULT_GEMINI_MODEL,
+    GeminiProvider,
+    parse_gemini_response,
+    to_gemini_contents,
+    to_gemini_tools,
+)
 from worker.llm.models import (
     ChatMessage,
     LLMResponse,
@@ -37,11 +44,13 @@ from worker.llm.scripts import (
 from worker.llm.sdk_settings import SDK_MAX_RETRIES, SDK_TIMEOUT_S
 
 __all__ = [
+    "DEFAULT_GEMINI_MODEL",
     "DEFAULT_SCRIPT",
     "SDK_MAX_RETRIES",
     "SDK_TIMEOUT_S",
     "AnthropicLLM",
     "ChatMessage",
+    "GeminiProvider",
     "LLMClient",
     "LLMConfigError",
     "LLMError",
@@ -58,11 +67,14 @@ __all__ = [
     "get_llm_client",
     "get_script",
     "parse_anthropic_response",
+    "parse_gemini_response",
     "parse_openai_response",
     "register_script",
     "script_names",
     "to_anthropic_messages",
     "to_anthropic_tools",
+    "to_gemini_contents",
+    "to_gemini_tools",
     "to_openai_messages",
     "to_openai_tools",
     "tool_result_text",
