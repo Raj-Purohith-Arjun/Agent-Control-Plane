@@ -2,12 +2,22 @@
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from contracts import Tool, ToolCall, ToolResult, keys
 from pydantic import JsonValue, ValidationError
 from redis.asyncio import Redis
+
+from worker.events import WorkerEventStore
+from worker.llm import ChatMessage, LLMClient, LLMError, LLMResponse, ToolSpec
+from worker.telemetry import (
+    ATTR_INPUT_TOKENS,
+    ATTR_OUTPUT_TOKENS,
+    ATTR_RESPONSE_MODEL,
+    RunTelemetry,
+    mark_span_error,
+)
 
 
 def log_event(event: str, *, run_id: str, tenant_id: str, **extra: Any) -> None:
@@ -75,3 +85,67 @@ async def execute_tool(
     if idem_redis_key is not None and result.ok:
         await redis.set(idem_redis_key, result.model_dump_json(), ex=86400)
     return result
+
+
+async def run_tool_with_telemetry(
+    redis: Redis,
+    tools: Mapping[str, Tool[Any, Any]],
+    events: WorkerEventStore,
+    telemetry: RunTelemetry,
+    *,
+    tenant_id: str,
+    run_id: str,
+    step: int,
+    call: ToolCall,
+) -> ToolResult:
+    """Emit tool.call, execute with OTel tool span + metrics, and emit result/error."""
+    await events.append_event(
+        tenant_id, run_id, "tool.call", {"call_id": call.id, "name": call.name}
+    )
+    with telemetry.tool_span(
+        tenant_id=tenant_id, run_id=run_id, tool_name=call.name, call_id=call.id
+    ) as t_span:
+        telemetry.record_tool_call(tenant_id=tenant_id)
+        result = await execute_tool(
+            redis, tools, tenant_id=tenant_id, run_id=run_id, step=step, call=call
+        )
+        if not result.ok:
+            mark_span_error(t_span, "tool_error", result.error or "")
+
+    await events.append_event(
+        tenant_id,
+        run_id,
+        "tool.result" if result.ok else "tool.error",
+        {"call_id": call.id, "ok": result.ok},
+    )
+    return result
+
+
+async def call_llm_with_telemetry(
+    llm: LLMClient,
+    telemetry: RunTelemetry,
+    *,
+    tenant_id: str,
+    run_id: str,
+    messages: Sequence[ChatMessage],
+    tool_specs: Sequence[ToolSpec],
+    system_prompt: str | None,
+    max_output_tokens: int,
+) -> LLMResponse:
+    """Invoke LLMClient inside a chat span and record inference metrics/tokens."""
+    with telemetry.chat_span(tenant_id=tenant_id, run_id=run_id) as span:
+        telemetry.record_inference_call(tenant_id=tenant_id)
+        try:
+            resp = await llm.complete(
+                messages,
+                tool_specs,
+                system=system_prompt,
+                max_tokens=max_output_tokens,
+            )
+        except LLMError as exc:
+            mark_span_error(span, type(exc).__name__, str(exc))
+            raise
+        span.set_attribute(ATTR_RESPONSE_MODEL, resp.model)
+        span.set_attribute(ATTR_INPUT_TOKENS, resp.usage.input_tokens)
+        span.set_attribute(ATTR_OUTPUT_TOKENS, resp.usage.output_tokens)
+        return resp
