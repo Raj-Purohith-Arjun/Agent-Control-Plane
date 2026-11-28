@@ -40,6 +40,11 @@ def lease_key(tenant_id: str, run_id: str) -> str:
     return f"t:{_safe(tenant_id)}:lease:{_safe(run_id)}"
 
 
+def fence_key(tenant_id: str, run_id: str) -> str:
+    """Return the Redis key for a run's monotonic fencing token."""
+    return f"t:{_safe(tenant_id)}:fence:{_safe(run_id)}"
+
+
 def quota_key(tenant_id: str, window: str) -> str:
     """Return the Redis key for a tenant's quota window."""
     return f"t:{_safe(tenant_id)}:quota:{_safe(window)}"

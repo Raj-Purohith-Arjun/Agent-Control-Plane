@@ -95,10 +95,10 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 ## Day 2 — the agent loop and its budgets
 
 ### S8 — lease + fencing token
-- [ ] Worker claims a run with `SET lease NX PX`, and takes a **monotonically increasing fence token** (`INCR t:{t}:fence:{run_id}`).
-- [ ] Every state write carries the fence; the CAS script rejects any write whose fence is below the stored one (Chubby-style sequencer — a lease alone does not stop a stalled worker from writing).
-- [ ] Heartbeat renews the lease; expiry makes the run claimable again.
-- [ ] Tests: two workers race → one claims; the loser's writes are rejected even after its lease expires and it wakes up.
+- [x] Worker claims a run with `SET lease NX PX`, and takes a **monotonically increasing fence token** (`INCR t:{t}:fence:{run_id}`).
+- [x] Every state write carries the fence; the CAS script rejects any write whose fence is below the stored one (Chubby-style sequencer — a lease alone does not stop a stalled worker from writing).
+- [x] Heartbeat renews the lease; expiry makes the run claimable again.
+- [x] Tests: two workers race → one claims; the loser's writes are rejected even after its lease expires and it wakes up.
 
 **Accept:** racing-worker and stale-fence rejection tests pass.
 
