@@ -138,12 +138,12 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** all 5 sandbox isolation tests pass and no-Docker-socket degrades to `ToolResult(ok=False)`.
 
 ### S13 — OTel GenAI span tree
-- [ ] One `telemetry.py`. Span tree per run: `invoke_agent {agent}` (root) → `chat {model}` per LLM call → `execute_tool {name}` per tool call.
-- [ ] `gen_ai.*` attributes + `tenant_id`, `run_id`, and `error.type` (the one Stable attribute in play — it lives in the core conventions, not the GenAI ones).
-- [ ] Metrics: `gen_ai.invoke_agent.duration`, `.inference_calls`, `.tool_calls`.
-- [ ] **Pin the convention snapshot and say so in the README.** As of Nov 2026 the GenAI conventions moved to `open-telemetry/semantic-conventions-genai` (June 2026, semconv v1.42.0), still carry Development status, and have no tagged release — so attribute names are a moving target. Keep every name in `telemetry.py` so one file absorbs the churn.
-- [ ] OTLP → the Jaeger already in compose; README shows pointing `OTEL_EXPORTER_OTLP_ENDPOINT` at Langfuse or Phoenix instead.
-- [ ] Tests: `InMemorySpanExporter` asserts span names, nesting and required attributes for one full run.
+- [x] One `telemetry.py`. Span tree per run: `invoke_agent {agent}` (root) → `chat {model}` per LLM call → `execute_tool {name}` per tool call.
+- [x] `gen_ai.*` attributes + `tenant_id`, `run_id`, and `error.type` (the one Stable attribute in play — it lives in the core conventions, not the GenAI ones).
+- [x] Metrics: `gen_ai.invoke_agent.duration`, `.inference_calls`, `.tool_calls`.
+- [x] **Pin the convention snapshot and say so in the README.** As of Nov 2026 the GenAI conventions moved to `open-telemetry/semantic-conventions-genai` (June 2026, semconv v1.42.0), still carry Development status, and have no tagged release — so attribute names are a moving target. Keep every name in `telemetry.py` so one file absorbs the churn.
+- [x] OTLP → the Jaeger already in compose; README shows pointing `OTEL_EXPORTER_OTLP_ENDPOINT` at Langfuse or Phoenix instead.
+- [x] Tests: `InMemorySpanExporter` asserts span names, nesting and required attributes for one full run.
 
 **Accept:** `InMemorySpanExporter` test passes and spans export to Jaeger via OTLP.
 

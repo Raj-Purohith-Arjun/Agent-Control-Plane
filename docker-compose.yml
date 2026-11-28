@@ -28,6 +28,8 @@ services:
         PACKAGE: worker
     environment:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-agent-worker}
     command: ["worker"]
     depends_on:
       - redis
