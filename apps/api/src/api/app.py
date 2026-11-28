@@ -1,5 +1,5 @@
 import os
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Annotated
 
 from contracts import HealthzResponse, RunConfig, RunState
@@ -13,11 +13,13 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.responses import StreamingResponse
 from redis.asyncio import Redis, from_url
 from redis.exceptions import RedisError
 
 from api.auth import TenantContext, require_scope
 from api.config import ApiSettings
+from api.events import EventPage, EventStore, format_sse
 from api.runs import RunListPage, RunNotFoundError, RunStore, StaleVersionError
 
 app = FastAPI(title="multi-tenant-api")
@@ -34,6 +36,10 @@ async def get_redis() -> AsyncGenerator[Redis, None]:
 
 def get_run_store(redis: Annotated[Redis, Depends(get_redis)]) -> RunStore:
     return RunStore(redis)
+
+
+def get_event_store(redis: Annotated[Redis, Depends(get_redis)]) -> EventStore:
+    return EventStore(redis)
 
 
 @app.get("/healthz", response_model=HealthzResponse)
@@ -56,6 +62,7 @@ async def create_run(
     response: Response,
     tenant: Annotated[TenantContext, Depends(require_scope("runs:write"))],
     store: Annotated[RunStore, Depends(get_run_store)],
+    events: Annotated[EventStore, Depends(get_event_store)],
     config: Annotated[RunConfig | None, Body()] = None,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RunState:
@@ -64,7 +71,9 @@ async def create_run(
         config if config is not None else RunConfig(),
         idempotency_header=idempotency_key,
     )
-    if not created:
+    if created:
+        await events.append_event(tenant.tenant_id, state.run_id, "run.queued")
+    else:
         response.status_code = status.HTTP_200_OK
     return state
 
@@ -105,9 +114,10 @@ async def cancel_run(
     run_id: str,
     tenant: Annotated[TenantContext, Depends(require_scope("runs:write"))],
     store: Annotated[RunStore, Depends(get_run_store)],
+    events: Annotated[EventStore, Depends(get_event_store)],
 ) -> RunState:
     try:
-        return await store.cancel_run(tenant.tenant_id, run_id)
+        state = await store.cancel_run(tenant.tenant_id, run_id)
     except RunNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -118,3 +128,71 @@ async def cancel_run(
             status_code=status.HTTP_409_CONFLICT,
             detail="concurrent modification",
         ) from exc
+    await events.append_event(tenant.tenant_id, state.run_id, "run.cancelled")
+    return state
+
+
+@app.get("/v1/runs/{run_id}/events", response_model=EventPage)
+async def list_run_events(
+    run_id: str,
+    tenant: Annotated[TenantContext, Depends(require_scope("runs:read"))],
+    store: Annotated[RunStore, Depends(get_run_store)],
+    events: Annotated[EventStore, Depends(get_event_store)],
+    after_seq: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> EventPage:
+    try:
+        await store.get_run(tenant.tenant_id, run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="run not found",
+        ) from exc
+    return await events.list_events(
+        tenant.tenant_id, run_id, after_seq=after_seq, limit=limit
+    )
+
+
+@app.get("/v1/runs/{run_id}/stream")
+async def stream_run_events(
+    run_id: str,
+    tenant: Annotated[TenantContext, Depends(require_scope("runs:read"))],
+    store: Annotated[RunStore, Depends(get_run_store)],
+    events: Annotated[EventStore, Depends(get_event_store)],
+    after_seq: Annotated[int, Query(ge=0)] = 0,
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+) -> StreamingResponse:
+    try:
+        await store.get_run(tenant.tenant_id, run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="run not found",
+        ) from exc
+
+    resume_from = after_seq
+    if last_event_id is not None and last_event_id.strip() != "":
+        try:
+            resume_from = int(last_event_id.strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="invalid Last-Event-ID",
+            ) from exc
+        if resume_from < 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="invalid Last-Event-ID",
+            )
+
+    async def _event_stream() -> AsyncIterator[str]:
+        async for event in events.stream_events(
+            tenant.tenant_id, run_id, after_seq=resume_from
+        ):
+            yield format_sse(event)
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
