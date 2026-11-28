@@ -1,4 +1,4 @@
-.PHONY: up down logs test check fmt
+.PHONY: up down logs test check fmt demo
 
 up:
 	docker compose up --build
@@ -20,3 +20,6 @@ check:
 
 fmt:
 	uv run ruff format apps packages
+
+demo:
+	uv run python scripts/demo.py

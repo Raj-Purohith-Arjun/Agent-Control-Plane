@@ -117,10 +117,10 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** all 6 halt-reason tests and mid-run SIGKILL checkpoint-resume test pass.
 
 ### S11 — tools, with idempotency on the side-effecting ones
-- [ ] 3 tools implementing the existing `Tool` protocol: `calculator` (pure), `http_get` (pure-ish, host allowlist, no SSRF to link-local/metadata ranges), `write_file` (side-effecting, sandboxed).
-- [ ] Idempotency key for side-effecting tools derived from `(run_id, step, tool_name, sha256(args))` — **never** from anything the model generated. `Tool.side_effecting` already exists in the protocol; honour it.
+- [x] 3 tools implementing the existing `Tool` protocol: `calculator` (pure), `http_get` (pure-ish, host allowlist, no SSRF to link-local/metadata ranges), `write_file` (side-effecting, sandboxed).
+- [x] Idempotency key for side-effecting tools derived from `(run_id, step, tool_name, sha256(args))` — **never** from anything the model generated. `Tool.side_effecting` already exists in the protocol; honour it.
   - Note: `idempotency_key()` takes a sha256 hexdigest — compute it in the tool layer, see its docstring.
-- [ ] Tests: replaying a step does not repeat the side effect; `extra="forbid"` rejects a hallucinated argument.
+- [x] Tests: replaying a step does not repeat the side effect; `extra="forbid"` rejects a hallucinated argument.
 
 **Accept (Day 2):** `make demo` runs a real multi-step run with FakeProvider, exercises all 13 event types, and every halt reason is reachable by a test.
 
