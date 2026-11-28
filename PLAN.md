@@ -76,9 +76,9 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** auth/scope tests pass and every route returns 404 on cross-tenant reads.
 
 ### S6 — run CRUD with optimistic concurrency
-- [ ] `POST /v1/runs` (honours `Idempotency-Key`; replaying a key returns the original run, never a second one), `GET /v1/runs/{id}`, `GET /v1/runs?cursor=`, `POST /v1/runs/{id}/cancel`.
-- [ ] Every `RunState` write is a compare-and-set on `version` (Lua script or `WATCH/MULTI`); a stale write fails loudly.
-- [ ] Tests: concurrent cancel + step write — exactly one wins, `version` increments once, no lost update.
+- [x] `POST /v1/runs` (honours `Idempotency-Key`; replaying a key returns the original run, never a second one), `GET /v1/runs/{id}`, `GET /v1/runs?cursor=`, `POST /v1/runs/{id}/cancel`.
+- [x] Every `RunState` write is a compare-and-set on `version` (Lua script or `WATCH/MULTI`); a stale write fails loudly.
+- [x] Tests: concurrent cancel + step write — exactly one wins, `version` increments once, no lost update.
 
 **Accept:** CRUD, idempotency, and concurrent CAS tests pass with zero lost updates.
 

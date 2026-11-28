@@ -30,6 +30,11 @@ def tenant_queue_key(tenant_id: str) -> str:
     return f"t:{_safe(tenant_id)}:queue"
 
 
+def tenant_runs_key(tenant_id: str) -> str:
+    """Return the Redis sorted-set key indexing a tenant's runs."""
+    return f"t:{_safe(tenant_id)}:runs"
+
+
 def lease_key(tenant_id: str, run_id: str) -> str:
     """Return the Redis key for a run's worker lease."""
     return f"t:{_safe(tenant_id)}:lease:{_safe(run_id)}"

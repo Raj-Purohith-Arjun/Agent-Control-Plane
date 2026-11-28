@@ -1,18 +1,26 @@
 import os
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator
 from typing import Annotated
 
-from contracts import HealthzResponse
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from contracts import HealthzResponse, RunConfig, RunState
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
 from redis.asyncio import Redis, from_url
 from redis.exceptions import RedisError
 
 from api.auth import TenantContext, require_scope
 from api.config import ApiSettings
+from api.runs import RunListPage, RunNotFoundError, RunStore, StaleVersionError
 
 app = FastAPI(title="multi-tenant-api")
-
-RunOwnerLookup = Callable[[str], Awaitable[str | None]]
 
 
 async def get_redis() -> AsyncGenerator[Redis, None]:
@@ -24,13 +32,8 @@ async def get_redis() -> AsyncGenerator[Redis, None]:
         await redis.aclose()
 
 
-def get_run_owner_lookup() -> RunOwnerLookup:
-    """Placeholder run-ownership lookup until S6 wires Redis-backed RunState."""
-
-    async def _lookup(_run_id: str) -> str | None:
-        return None
-
-    return _lookup
+def get_run_store(redis: Annotated[Redis, Depends(get_redis)]) -> RunStore:
+    return RunStore(redis)
 
 
 @app.get("/healthz", response_model=HealthzResponse)
@@ -48,16 +51,70 @@ async def healthz(
     return HealthzResponse(status="ok", redis="ok")
 
 
-@app.get("/v1/runs/{run_id}")
+@app.post("/v1/runs", response_model=RunState, status_code=status.HTTP_201_CREATED)
+async def create_run(
+    response: Response,
+    tenant: Annotated[TenantContext, Depends(require_scope("runs:write"))],
+    store: Annotated[RunStore, Depends(get_run_store)],
+    config: Annotated[RunConfig | None, Body()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> RunState:
+    state, created = await store.create_run(
+        tenant.tenant_id,
+        config if config is not None else RunConfig(),
+        idempotency_header=idempotency_key,
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return state
+
+
+@app.get("/v1/runs", response_model=RunListPage)
+async def list_runs(
+    tenant: Annotated[TenantContext, Depends(require_scope("runs:read"))],
+    store: Annotated[RunStore, Depends(get_run_store)],
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> RunListPage:
+    try:
+        return await store.list_runs(tenant.tenant_id, cursor=cursor, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="invalid cursor",
+        ) from exc
+
+
+@app.get("/v1/runs/{run_id}", response_model=RunState)
 async def get_run(
     run_id: str,
     tenant: Annotated[TenantContext, Depends(require_scope("runs:read"))],
-    lookup_owner: Annotated[RunOwnerLookup, Depends(get_run_owner_lookup)],
-) -> dict[str, str]:
-    owner = await lookup_owner(run_id)
-    if owner != tenant.tenant_id:
+    store: Annotated[RunStore, Depends(get_run_store)],
+) -> RunState:
+    try:
+        return await store.get_run(tenant.tenant_id, run_id)
+    except RunNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="run not found",
-        )
-    return {"run_id": run_id, "tenant_id": tenant.tenant_id}
+        ) from exc
+
+
+@app.post("/v1/runs/{run_id}/cancel", response_model=RunState)
+async def cancel_run(
+    run_id: str,
+    tenant: Annotated[TenantContext, Depends(require_scope("runs:write"))],
+    store: Annotated[RunStore, Depends(get_run_store)],
+) -> RunState:
+    try:
+        return await store.cancel_run(tenant.tenant_id, run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="run not found",
+        ) from exc
+    except StaleVersionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="concurrent modification",
+        ) from exc
