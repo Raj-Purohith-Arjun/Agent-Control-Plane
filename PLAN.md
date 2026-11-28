@@ -83,10 +83,10 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** CRUD, idempotency, and concurrent CAS tests pass with zero lost updates.
 
 ### S7 — event log + resumable SSE
-- [ ] `XADD` to `t:{t}:run:{id}:events`, monotonic `seq` per run (matches the existing `Event.seq`).
-- [ ] `GET /v1/runs/{id}/events?after_seq=` (paged) and `GET /v1/runs/{id}/stream` (SSE).
-- [ ] SSE sets `id:` to `seq` and honours `Last-Event-ID` → resumes from `XRANGE (seq+1`. Blocking `XREAD` with a long block, **never** a tight poll loop (Upstash free tier = 500k commands/month).
-- [ ] Tests: kill the stream after event 3, reconnect with `Last-Event-ID: 3`, receive 4..N with no gap and no duplicate.
+- [x] `XADD` to `t:{t}:run:{id}:events`, monotonic `seq` per run (matches the existing `Event.seq`).
+- [x] `GET /v1/runs/{id}/events?after_seq=` (paged) and `GET /v1/runs/{id}/stream` (SSE).
+- [x] SSE sets `id:` to `seq` and honours `Last-Event-ID` → resumes from `XRANGE (seq+1`. Blocking `XREAD` with a long block, **never** a tight poll loop (Upstash free tier = 500k commands/month).
+- [x] Tests: kill the stream after event 3, reconnect with `Last-Event-ID: 3`, receive 4..N with no gap and no duplicate.
 
 **Accept (Day 1):** create a run → `run.queued` event → watch it over SSE → reconnect mid-stream losslessly.
 
