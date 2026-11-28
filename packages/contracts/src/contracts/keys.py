@@ -41,5 +41,10 @@ def quota_key(tenant_id: str, window: str) -> str:
 
 
 def idempotency_key(tenant_id: str, key: str) -> str:
-    """Return the Redis key for a tenant's idempotency record."""
+    """Return the Redis key for a tenant's idempotency record.
+
+    `key` must be a sha256 hexdigest (64 lowercase hex chars) computed by the
+    caller over (run_id, step, tool_name, canonical-JSON(args)) — never a
+    composite human-readable string, and never anything derived from model output.
+    """
     return f"t:{_safe(tenant_id)}:idem:{_safe(key)}"

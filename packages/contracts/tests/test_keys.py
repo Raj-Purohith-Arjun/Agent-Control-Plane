@@ -96,3 +96,14 @@ def test_crafted_tenant_id_cannot_produce_key_under_another_tenant_prefix() -> N
                 swapped: list[Any] = ["attacker", crafted]
                 with pytest.raises(ValidationError):
                     fn(*swapped)
+
+
+def test_idempotency_key_accepts_sha256_hexdigest_and_rejects_composites() -> None:
+    digest = "a" * 64
+    assert keys.idempotency_key("acme", digest) == f"t:acme:idem:{digest}"
+
+    with pytest.raises(ValidationError):
+        keys.idempotency_key("acme", "run_abc:3:http_get:deadbeef")
+
+    with pytest.raises(ValidationError):
+        keys.idempotency_key("acme", f"run_abc_3_http_get_{digest}")
