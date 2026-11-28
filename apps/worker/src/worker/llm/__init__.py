@@ -28,8 +28,18 @@ from worker.llm.openai_client import (
 )
 from worker.llm.protocol import LLMClient
 from worker.llm.scripted import RecordedCall, ScriptedLLM
+from worker.llm.scripts import (
+    DEFAULT_SCRIPT,
+    get_script,
+    register_script,
+    script_names,
+)
+from worker.llm.sdk_settings import SDK_MAX_RETRIES, SDK_TIMEOUT_S
 
 __all__ = [
+    "DEFAULT_SCRIPT",
+    "SDK_MAX_RETRIES",
+    "SDK_TIMEOUT_S",
     "AnthropicLLM",
     "ChatMessage",
     "LLMClient",
@@ -46,8 +56,11 @@ __all__ = [
     "ToolSpec",
     "Usage",
     "get_llm_client",
+    "get_script",
     "parse_anthropic_response",
     "parse_openai_response",
+    "register_script",
+    "script_names",
     "to_anthropic_messages",
     "to_anthropic_tools",
     "to_openai_messages",

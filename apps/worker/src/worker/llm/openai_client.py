@@ -1,6 +1,6 @@
 import json
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from contracts import ToolCall
 from openai import AsyncOpenAI
@@ -16,6 +16,7 @@ from worker.llm.models import (
     Usage,
     tool_result_text,
 )
+from worker.llm.sdk_settings import SDK_MAX_RETRIES, SDK_TIMEOUT_S
 
 MaxTokensParam = Literal["max_completion_tokens", "max_tokens"]
 
@@ -122,6 +123,23 @@ class OpenAILLM:
         self.client = client
         self.model = model
         self.max_tokens_param = max_tokens_param
+
+    @classmethod
+    def from_config(
+        cls,
+        *,
+        api_key: str,
+        model: str,
+        base_url: str | None = None,
+        max_tokens_param: MaxTokensParam = "max_completion_tokens",
+    ) -> Self:
+        client = AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=SDK_TIMEOUT_S,
+            max_retries=SDK_MAX_RETRIES,
+        )
+        return cls(client, model, max_tokens_param)
 
     async def complete(
         self,

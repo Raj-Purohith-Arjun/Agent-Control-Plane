@@ -1,5 +1,7 @@
 # multi-tenant-_agent_platform_telemetry_console
 
+[![ci](https://github.com/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console/actions/workflows/ci.yml/badge.svg)](https://github.com/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console/actions/workflows/ci.yml)
+
 ## Dependency choices
 - `fastapi`/`uvicorn`: async API server for `apps/api`.
 - `redis`: async Redis client for API and worker health/readiness checks.

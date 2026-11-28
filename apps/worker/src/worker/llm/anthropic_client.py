@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Self
 
 from anthropic import AsyncAnthropic
 from anthropic.types import Message, TextBlock, ToolUseBlock
@@ -15,6 +15,7 @@ from worker.llm.models import (
     Usage,
     tool_result_text,
 )
+from worker.llm.sdk_settings import SDK_MAX_RETRIES, SDK_TIMEOUT_S
 
 _STOP_REASONS = {
     "end_turn": StopReason.END_TURN,
@@ -105,6 +106,13 @@ class AnthropicLLM:
     def __init__(self, client: AsyncAnthropic, model: str) -> None:
         self.client = client
         self.model = model
+
+    @classmethod
+    def from_config(cls, *, api_key: str, model: str) -> Self:
+        client = AsyncAnthropic(
+            api_key=api_key, timeout=SDK_TIMEOUT_S, max_retries=SDK_MAX_RETRIES
+        )
+        return cls(client, model)
 
     async def complete(
         self,
