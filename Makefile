@@ -1,4 +1,4 @@
-.PHONY: up down logs test fmt
+.PHONY: up down logs test check fmt
 
 up:
 	docker compose up --build
@@ -10,7 +10,13 @@ logs:
 	docker compose logs -f
 
 test:
-	uv run --package api pytest apps/api/tests -q
+	uv run pytest -q
+
+check:
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run mypy packages apps --ignore-missing-imports
+	uv run pytest -q
 
 fmt:
 	uv run ruff format apps packages

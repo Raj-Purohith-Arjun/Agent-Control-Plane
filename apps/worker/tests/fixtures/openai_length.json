@@ -1,0 +1,15 @@
+{
+  "id": "chatcmpl-length",
+  "object": "chat.completion",
+  "created": 1758800000,
+  "model": "gpt-test",
+  "choices": [
+    {
+      "index": 0,
+      "message": {"role": "assistant", "content": "Once upon a time"},
+      "finish_reason": "length",
+      "logprobs": null
+    }
+  ],
+  "usage": {"prompt_tokens": 10, "completion_tokens": 16, "total_tokens": 26}
+}
