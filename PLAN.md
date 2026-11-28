@@ -68,10 +68,10 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** `grep -rn '"t:' --include=*.py` matches only `keys.py` and its test.
 
 ### S5 — auth + tenant context
-- [ ] JWT HS256 (`JWT_SECRET` already in `.env.example`) → `TenantContext(tenant_id, scopes)` FastAPI dependency.
-- [ ] `scripts/dev_token.py` mints tokens for 3 demo tenants (needed by the console and the demo).
-- [ ] Tests: no token → 401; bad signature → 401; expired → 401; missing scope → 403.
-- [ ] **Cross-tenant read returns 404, not 403** — a 403 leaks existence. One test per route.
+- [x] JWT HS256 (`JWT_SECRET` already in `.env.example`) → `TenantContext(tenant_id, scopes)` FastAPI dependency.
+- [x] `scripts/dev_token.py` mints tokens for 3 demo tenants (needed by the console and the demo).
+- [x] Tests: no token → 401; bad signature → 401; expired → 401; missing scope → 403.
+- [x] **Cross-tenant read returns 404, not 403** — a 403 leaks existence. One test per route.
 
 **Accept:** auth/scope tests pass and every route returns 404 on cross-tenant reads.
 
