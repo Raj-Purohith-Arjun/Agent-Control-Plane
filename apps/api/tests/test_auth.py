@@ -3,11 +3,13 @@ import json
 import subprocess
 import sys
 import time
+from collections.abc import AsyncGenerator
 from pathlib import Path
 
+import fakeredis.aioredis
 import jwt
 import pytest
-from api.app import app, get_run_owner_lookup
+from api.app import app, get_redis
 from api.auth import mint_token
 from httpx import ASGITransport, AsyncClient
 
@@ -82,12 +84,19 @@ async def test_missing_required_scope_returns_403() -> None:
 
 
 async def test_cross_tenant_read_returns_404_not_403() -> None:
-    async def lookup_owner(run_id: str) -> str | None:
-        return "tenant_b" if run_id == "run_b" else None
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
 
-    app.dependency_overrides[get_run_owner_lookup] = lambda: lookup_owner
+    async def override_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
+        yield redis
+
+    app.dependency_overrides[get_redis] = override_redis
     try:
-        token = mint_token(
+        token_b = mint_token(
+            tenant_id="tenant_b",
+            scopes=["runs:read", "runs:write"],
+            secret=SECRET,
+        )
+        token_a = mint_token(
             tenant_id="tenant_a",
             scopes=["runs:read"],
             secret=SECRET,
@@ -95,12 +104,20 @@ async def test_cross_tenant_read_returns_404_not_403() -> None:
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
         ) as client:
+            created = await client.post(
+                "/v1/runs",
+                json={},
+                headers={"Authorization": f"Bearer {token_b}"},
+            )
+            assert created.status_code == 201
+            run_b_id = created.json()["run_id"]
             response = await client.get(
-                "/v1/runs/run_b",
-                headers={"Authorization": f"Bearer {token}"},
+                f"/v1/runs/{run_b_id}",
+                headers={"Authorization": f"Bearer {token_a}"},
             )
     finally:
         app.dependency_overrides.clear()
+        await redis.aclose()
 
     assert response.status_code == 404
 
