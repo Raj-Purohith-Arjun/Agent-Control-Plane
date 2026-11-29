@@ -14,6 +14,7 @@ dependencies = [
     "pyjwt>=2.15.1",
     "redis>=6.4.0",
     "uvicorn>=0.37.0",
+    "worker",
 ]
 
 [project.scripts]
@@ -25,3 +26,4 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 contracts = { workspace = true }
+worker = { workspace = true }

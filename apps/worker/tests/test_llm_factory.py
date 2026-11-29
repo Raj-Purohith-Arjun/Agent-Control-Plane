@@ -20,6 +20,11 @@ from worker.llm import (
 )
 
 
+def test_fake_provider_alias_returns_scripted_llm() -> None:
+    client = get_llm_client({"LLM_PROVIDER": "fake"})
+    assert isinstance(client, ScriptedLLM)
+
+
 def test_anthropic_provider() -> None:
     client = get_llm_client(
         {

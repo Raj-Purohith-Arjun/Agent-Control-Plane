@@ -1,6 +1,7 @@
 # multi-tenant-agent-platform-telemetry-console
 
 [![ci](https://github.com/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console/actions/workflows/ci.yml/badge.svg)](https://github.com/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console/actions/workflows/ci.yml)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console)
 
 A multi-tenant agent **runtime and control plane** with a live Next.js telemetry console. It owns run lifecycle, tenant isolation (`t:{tenant_id}:`), hourly run/token quotas, fair round-robin scheduling, worker leases with fencing tokens, step checkpoints, idempotent tools, and throwaway Docker sandboxing — and exports OpenTelemetry GenAI spans to any OTLP backend.
 
@@ -42,6 +43,14 @@ uv run python scripts/dev_token.py
 ```
 
 Open `http://localhost:3000` for the telemetry console and `http://localhost:16686` for Jaeger.
+
+## Hosted Demo (Free Tier)
+
+For zero-cost hosted previews, the repo ships blueprints for **Vercel** ([`apps/web/vercel.json`](apps/web/vercel.json)) + **Render** ([`render.yaml`](render.yaml)) + **Upstash Redis**:
+
+- **Single-process worker (`RUN_WORKER_IN_PROCESS=1`):** Render's free web tier has no background workers, so the API runs `RoundRobinScheduler` as an asyncio task inside FastAPI's lifespan, waking on an in-process `asyncio.Event` (zero Redis polling commands while idle to stay within Upstash's 500k commands/month).
+- **Deterministic fake LLM & short TTL:** The hosted demo runs with `LLM_PROVIDER=fake`, `DEMO_RUN_TTL_S=3600`, and **no Docker socket** (sandbox tool calls degrade cleanly to `ToolResult(ok=False)`). It is a hosted demo of the control plane, not the full Docker-sandboxed stack.
+- **Full stack in one click:** Use **Open in GitHub Codespaces** (`.devcontainer/devcontainer.json`) to launch the complete `docker compose` stack (`api`, `worker`, `redis`, `jaeger`, `web`).
 
 ## Live demo output ([`docs/demo.cast`](docs/demo.cast))
 

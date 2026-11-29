@@ -9,7 +9,7 @@ from worker.llm.protocol import LLMClient
 from worker.llm.scripted import ScriptedLLM
 from worker.llm.scripts import DEFAULT_SCRIPT, get_script
 
-PROVIDERS = ("scripted", "anthropic", "openai", "ollama", "gemini")
+PROVIDERS = ("scripted", "fake", "anthropic", "openai", "ollama", "gemini")
 DEFAULT_PROVIDER = "scripted"
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434/v1"
 # Ollama ignores the key, but the OpenAI SDK refuses to start without one.
@@ -35,7 +35,7 @@ def get_llm_client(env: Mapping[str, str] | None = None) -> LLMClient:
         raise LLMConfigError(
             f"LLM_PROVIDER must be one of {', '.join(PROVIDERS)} (got {provider!r})"
         )
-    if provider == "scripted":
+    if provider in ("scripted", "fake"):
         return ScriptedLLM(get_script(_get(env, "LLM_SCRIPT") or DEFAULT_SCRIPT))
     if provider == "gemini":
         key = _require_key(env, "GEMINI_API_KEY", provider)

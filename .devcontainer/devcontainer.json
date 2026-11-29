@@ -1,0 +1,17 @@
+{
+  "name": "multi-tenant-agent-platform",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {},
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24"
+    }
+  },
+  "forwardPorts": [3000, 8000, 16686],
+  "portsAttributes": {
+    "3000": { "label": "Telemetry Console" },
+    "8000": { "label": "FastAPI Gateway" },
+    "16686": { "label": "Jaeger UI" }
+  },
+  "postCreateCommand": "pip install uv && uv sync --all-packages --dev && corepack enable && pnpm --dir apps/web install"
+}

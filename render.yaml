@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: multi-tenant-agent-api
+    runtime: python
+    plan: free
+    buildCommand: pip install uv && uv sync --frozen --package api --no-dev
+    startCommand: uv run --no-sync --package api uvicorn api.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: RUN_WORKER_IN_PROCESS
+        value: "1"
+      - key: LLM_PROVIDER
+        value: fake
+      - key: DEMO_RUN_TTL_S
+        value: "3600"
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
