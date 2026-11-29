@@ -166,9 +166,9 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 ## Day 5 — quotas, isolation proof, docs, deploy
 
 ### S15 — per-tenant quotas and fairness
-- [ ] Token + runs-per-hour counters per tenant; `429` with `Retry-After` when over.
-- [ ] Per-tenant queues with round-robin claim so one noisy tenant cannot starve another.
-- [ ] **Headline test:** 3 tenants × N concurrent runs; assert zero cross-tenant event leakage, quota enforced per tenant, fair scheduling.
+- [x] Token + runs-per-hour counters per tenant; `429` with `Retry-After` when over.
+- [x] Per-tenant queues with round-robin claim so one noisy tenant cannot starve another.
+- [x] **Headline test:** 3 tenants × N concurrent runs; assert zero cross-tenant event leakage, quota enforced per tenant, fair scheduling.
 
 **Accept:** 3-tenant concurrency test passes with zero leakage, `429` + `Retry-After` enforced, and fair scheduling.
 

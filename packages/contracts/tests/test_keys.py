@@ -35,6 +35,7 @@ def test_public_key_functions_cover_expected_keyspace() -> None:
         "run_key",
         "run_events_key",
         "tenant_queue_key",
+        "tenant_queue_scan_pattern",
         "tenant_runs_key",
         "lease_key",
         "fence_key",
@@ -49,11 +50,17 @@ def test_every_public_key_function_prefixes_with_tenant_id(tenant_id: str) -> No
     assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant_id)
     secondary = _generate_safe_ids(seed=99, count=5)[0]
     for name, fn, arity in PUBLIC_KEY_FUNCTIONS:
+        if arity == 0:
+            continue
         args = [tenant_id] + [secondary] * (arity - 1)
         built = fn(*args)
         assert built.startswith(f"t:{tenant_id}:"), (
             f"{name} returned {built!r}, expected prefix t:{tenant_id}:"
         )
+
+
+def test_tenant_queue_scan_pattern() -> None:
+    assert keys.tenant_queue_scan_pattern() == "t:*:queue"
 
 
 def test_key_formats_match_contract() -> None:
@@ -95,6 +102,8 @@ def test_crafted_tenant_id_cannot_produce_key_under_another_tenant_prefix() -> N
     ]
     for crafted in crafted_inputs:
         for _, fn, arity in PUBLIC_KEY_FUNCTIONS:
+            if arity == 0:
+                continue
             args: list[Any] = [crafted] + ["run_1"] * (arity - 1)
             with pytest.raises(ValidationError):
                 fn(*args)

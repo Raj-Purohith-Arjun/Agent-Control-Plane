@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from contracts import Tool, ToolCall, ToolResult, keys
+from contracts._types import utc_now
 from pydantic import JsonValue, ValidationError
 from redis.asyncio import Redis
 
@@ -25,6 +26,16 @@ def log_event(event: str, *, run_id: str, tenant_id: str, **extra: Any) -> None:
     record = {"level": "info", "event": event, "run_id": run_id, "tenant_id": tenant_id}
     record.update(extra)
     print(json.dumps(record), flush=True)
+
+
+async def record_token_quota(redis: Redis, tenant_id: str, tokens: int) -> None:
+    """Increment the tenant's hourly token quota counter when tokens > 0."""
+    if tokens <= 0:
+        return
+    qkey = keys.quota_key(tenant_id, f"tokens_{utc_now().strftime('%Y%m%d%H')}")
+    total = await redis.incrby(qkey, tokens)
+    if total == tokens:
+        await redis.expire(qkey, 3660)
 
 
 def canonical_call_signature(call: ToolCall) -> str:

@@ -21,6 +21,7 @@ from redis.exceptions import RedisError
 from api.auth import TenantContext, require_scope
 from api.config import ApiSettings
 from api.events import EventPage, EventStore, format_sse
+from api.quotas import QuotaEnforcer, QuotaExceededError, QuotaLimits
 from api.runs import RunListPage, RunNotFoundError, RunStore, StaleVersionError
 
 app = FastAPI(title="multi-tenant-api")
@@ -61,6 +62,14 @@ def get_event_store(redis: Annotated[Redis, Depends(get_redis)]) -> EventStore:
     return EventStore(redis)
 
 
+def get_quota_enforcer(redis: Annotated[Redis, Depends(get_redis)]) -> QuotaEnforcer:
+    limits = QuotaLimits(
+        max_runs_per_hour=int(os.getenv("MAX_RUNS_PER_HOUR", "100")),
+        max_tokens_per_hour=int(os.getenv("MAX_TOKENS_PER_HOUR", "100000")),
+    )
+    return QuotaEnforcer(redis, limits=limits)
+
+
 @app.get("/healthz", response_model=HealthzResponse)
 async def healthz(
     response: Response, redis: Annotated[Redis, Depends(get_redis)]
@@ -82,9 +91,25 @@ async def create_run(
     tenant: Annotated[TenantContext, Depends(require_scope("runs:write"))],
     store: Annotated[RunStore, Depends(get_run_store)],
     events: Annotated[EventStore, Depends(get_event_store)],
+    quotas: Annotated[QuotaEnforcer, Depends(get_quota_enforcer)],
     config: Annotated[RunConfig | None, Body()] = None,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RunState:
+    if idempotency_key is not None:
+        existing = await store.find_idempotent_run(tenant.tenant_id, idempotency_key)
+        if existing is not None:
+            response.status_code = status.HTTP_200_OK
+            return existing
+
+    try:
+        await quotas.check_and_consume_run(tenant.tenant_id)
+    except QuotaExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=exc.reason,
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+
     state, created = await store.create_run(
         tenant.tenant_id,
         config if config is not None else RunConfig(),
@@ -93,6 +118,7 @@ async def create_run(
     if created:
         await events.append_event(tenant.tenant_id, state.run_id, "run.queued")
     else:
+        await quotas.refund_run(tenant.tenant_id)
         response.status_code = status.HTTP_200_OK
     return state
 

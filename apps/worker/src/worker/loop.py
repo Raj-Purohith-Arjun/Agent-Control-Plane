@@ -17,6 +17,7 @@ from worker.tool_runner import (
     call_llm_with_telemetry,
     canonical_call_signature,
     log_event,
+    record_token_quota,
     run_tool_with_telemetry,
 )
 
@@ -58,8 +59,10 @@ class AgentRunner:
         tokens_used: int | None = None,
         root_span: Span | None = None,
     ) -> RunState:
-        def _apply_halt(s: RunState) -> RunState:
-            return s.model_copy(
+        halted = await self.leases.write_state_fenced(
+            lease,
+            expected_version=state.version,
+            updater=lambda s: s.model_copy(
                 update={
                     "status": status,
                     "halt_reason": reason,
@@ -68,24 +71,19 @@ class AgentRunner:
                     if tokens_used is None
                     else tokens_used,
                 }
-            )
-
-        halted = await self.leases.write_state_fenced(
-            lease, expected_version=state.version, updater=_apply_halt
+            ),
         )
-        event_type: EventType = (
-            "run.failed" if status is RunStatus.FAILED else "run.halted"
-        )
+        ev: EventType = "run.failed" if status is RunStatus.FAILED else "run.halted"
         await self.events.append_event(
             lease.tenant_id,
             lease.run_id,
-            event_type,
+            ev,
             {"halt_reason": reason.value},
         )
         if root_span is not None and status is RunStatus.FAILED:
             mark_span_error(root_span, reason.value)
         log_event(
-            event_type,
+            ev,
             run_id=lease.run_id,
             tenant_id=lease.tenant_id,
             halt_reason=reason.value,
@@ -222,6 +220,7 @@ class AgentRunner:
                 },
             )
             new_tokens = state.tokens_used + resp.usage.total_tokens
+            await record_token_quota(self.redis, tenant_id, resp.usage.total_tokens)
             messages.append(
                 ChatMessage(
                     role="assistant", content=resp.text, tool_calls=resp.tool_calls
