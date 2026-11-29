@@ -180,11 +180,11 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** README, ADRs, security/contributing docs, and templates are committed and `v0.1.0` is tagged.
 
 ### S17 — free-tier deploy
-- [ ] Web → Vercel free.
-- [ ] API → Render free web service (512 MB, sleeps after 15 min idle). Render's free tier has **no background workers**, so ship `RUN_WORKER_IN_PROCESS=1` to run the worker as an asyncio task inside the API process for the hosted demo only.
-- [ ] Redis → Upstash free (256 MB, 500k commands/month). Budget commands: blocking `XREAD`, no polling, short retention on demo runs.
-- [ ] Demo runs with `LLM_PROVIDER=fake` and no Docker socket; README says so plainly rather than pretending the hosted demo is the full stack.
-- [ ] `.devcontainer/` + "open in Codespaces" badge so a reviewer gets the real `docker compose` stack in one click.
+- [x] Web → Vercel free.
+- [x] API → Render free web service (512 MB, sleeps after 15 min idle). Render's free tier has **no background workers**, so ship `RUN_WORKER_IN_PROCESS=1` to run the worker as an asyncio task inside the API process for the hosted demo only.
+- [x] Redis → Upstash free (256 MB, 500k commands/month). Budget commands: blocking `XREAD`, no polling, short retention on demo runs.
+- [x] Demo runs with `LLM_PROVIDER=fake` and no Docker socket; README says so plainly rather than pretending the hosted demo is the full stack.
+- [x] `.devcontainer/` + "open in Codespaces" badge so a reviewer gets the real `docker compose` stack in one click.
 
 **Accept:** hosted Vercel + Render + Upstash demo executes a live run and `.devcontainer/` opens the compose stack.
 
