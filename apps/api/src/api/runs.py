@@ -113,6 +113,17 @@ class RunStore:
             return await self.get_run(tenant_id, str(existing_id)), False
         return state, True
 
+    async def find_idempotent_run(
+        self, tenant_id: str, idempotency_header: str
+    ) -> RunState | None:
+        digest = hashlib.sha256(
+            f"POST:/v1/runs:{idempotency_header}".encode()
+        ).hexdigest()
+        existing_id = await self.redis.get(keys.idempotency_key(tenant_id, digest))
+        if not existing_id:
+            return None
+        return await self.get_run(tenant_id, str(existing_id))
+
     async def get_run(self, tenant_id: str, run_id: str) -> RunState:
         safe_run_id = _valid_run_id(run_id)
         raw = await self.redis.hget(  # type: ignore[misc]
