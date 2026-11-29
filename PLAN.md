@@ -152,12 +152,12 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 ## Day 4 — the console
 
 ### S14 — Next.js telemetry console
-- [ ] Types generated from the exported JSON Schemas (`packages/contracts/schemas/*.json` → `json-schema-to-typescript`), wired into CI so **web types can never drift from the Python contracts**. This is the detail that makes the monorepo worth having.
-- [ ] Tenant switcher (dev tokens from S5), run list, run detail.
-- [ ] Live event feed over SSE with reconnect (reuses `Last-Event-ID`).
-- [ ] `@xyflow/react` graph of the run: nodes = steps / LLM calls / tool calls, edges = causality, colour = status. Already a declared dependency — use it.
-- [ ] Budget gauges: steps / tokens / wall-clock against `RunConfig`; halt-reason banner; deep link to the Jaeger trace.
-- [ ] Tests: Playwright (or a route-level test) — create a run, watch the graph grow, see the halt.
+- [x] Types generated from the exported JSON Schemas (`packages/contracts/schemas/*.json` → `json-schema-to-typescript`), wired into CI so **web types can never drift from the Python contracts**. This is the detail that makes the monorepo worth having.
+- [x] Tenant switcher (dev tokens from S5), run list, run detail.
+- [x] Live event feed over SSE with reconnect (reuses `Last-Event-ID`).
+- [x] `@xyflow/react` graph of the run: nodes = steps / LLM calls / tool calls, edges = causality, colour = status. Already a declared dependency — use it.
+- [x] Budget gauges: steps / tokens / wall-clock against `RunConfig`; halt-reason banner; deep link to the Jaeger trace.
+- [x] Tests: Playwright (or a route-level test) — create a run, watch the graph grow, see the halt.
 
 **Accept:** generated types match contracts in CI, `pnpm build` passes, and console E2E test passes.
 

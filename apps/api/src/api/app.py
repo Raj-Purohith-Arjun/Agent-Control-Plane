@@ -13,6 +13,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from redis.asyncio import Redis, from_url
 from redis.exceptions import RedisError
@@ -23,6 +24,24 @@ from api.events import EventPage, EventStore, format_sse
 from api.runs import RunListPage, RunNotFoundError, RunStore, StaleVersionError
 
 app = FastAPI(title="multi-tenant-api")
+
+_cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Idempotency-Key",
+        "Last-Event-ID",
+    ],
+)
 
 
 async def get_redis() -> AsyncGenerator[Redis, None]:

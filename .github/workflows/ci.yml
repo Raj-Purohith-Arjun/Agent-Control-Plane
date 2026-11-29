@@ -66,8 +66,17 @@ jobs:
       - name: Install
         run: corepack pnpm install --frozen-lockfile
 
+      - name: Generated types are up to date
+        run: |
+          corepack pnpm gen:types
+          git diff --exit-code -- lib/contracts.generated.ts \
+            || { echo "::error::Generated web types are stale — run pnpm gen:types and commit"; exit 1; }
+
       - name: Lint
         run: corepack pnpm lint
+
+      - name: Test
+        run: corepack pnpm test
 
       - name: Build
         run: corepack pnpm build
