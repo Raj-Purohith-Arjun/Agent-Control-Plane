@@ -1,0 +1,5 @@
+{"version": 2, "width": 100, "height": 20, "timestamp": 1795915118, "title": "multi-tenant-agent-platform: make demo", "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.05, "o", "$ uv run python scripts/demo.py\r\n"]
+[0.35, "o", "{\"level\": \"info\", \"event\": \"run.started\", \"run_id\": \"demo_run_1\", \"tenant_id\": \"demo_tenant\"}\r\n"]
+[0.65, "o", "{\"level\": \"info\", \"event\": \"run.completed\", \"run_id\": \"demo_run_1\", \"tenant_id\": \"demo_tenant\"}\r\n"]
+[0.80, "o", "demo finished: status=succeeded steps=3 tokens=80 events=['run.queued', 'run.started', 'step.started', 'llm.request', 'llm.response', 'tool.call', 'tool.result', 'tool.call', 'tool.error', 'checkpoint.saved', 'step.started', 'llm.request', 'llm.response', 'tool.call', 'tool.result', 'checkpoint.saved', 'step.started', 'llm.request', 'llm.response', 'checkpoint.saved', 'run.completed']\r\n"]
