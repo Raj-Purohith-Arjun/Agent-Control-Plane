@@ -13,6 +13,7 @@
 - `fakeredis[lua]` (dev only): in-memory async Redis with Lua scripting so CAS and stream tests run in CI without a live Redis container.
 - `httpx` (worker runtime): async REST transport for `GeminiProvider` (`generateContent` endpoint) without adding a heavy Google SDK dependency.
 - `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` (worker only): GenAI span tree and metrics exported over OTLP/HTTP (`4318`) without native `grpcio` bloat.
+- `json-schema-to-typescript`, `vitest`, `@vitejs/plugin-react`, `@testing-library/react`, `jsdom` (web dev only): deterministic TypeScript contract generation from Python JSON Schemas and fast offline React/console tests in CI.
 
 ## OpenTelemetry GenAI Interoperability
 

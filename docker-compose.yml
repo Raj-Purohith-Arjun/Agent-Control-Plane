@@ -14,6 +14,8 @@ services:
         PACKAGE: api
     environment:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      JWT_SECRET: ${JWT_SECRET:-dev-local-jwt-secret-change-me-32b}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
     command: ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "8000:8000"
@@ -42,6 +44,9 @@ services:
     environment:
       CI: "true"
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      JWT_SECRET: ${JWT_SECRET:-dev-local-jwt-secret-change-me-32b}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_JAEGER_URL: ${NEXT_PUBLIC_JAEGER_URL:-http://localhost:16686}
     command: >
       sh -c "corepack pnpm install --frozen-lockfile &&
       corepack pnpm dev --hostname 0.0.0.0 --port 3000"
