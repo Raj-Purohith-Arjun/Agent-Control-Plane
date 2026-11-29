@@ -173,9 +173,9 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 **Accept:** 3-tenant concurrency test passes with zero leakage, `429` + `Retry-After` enforced, and fair scheduling.
 
 ### S16 — docs and the demo
-- [ ] `README.md` rewrite: what/why, architecture diagram, 60-second quickstart, asciinema or GIF of a live run, OTel interop section, honest limits section.
-- [ ] `docs/adr/`: Redis over Temporal; no ClickHouse; `runc` default with `runsc` option; SSE over WebSocket.
-- [ ] `SECURITY.md`, `CONTRIBUTING.md`, issue/PR templates, `v0.1.0` release.
+- [x] `README.md` rewrite: what/why, architecture diagram, 60-second quickstart, asciinema or GIF of a live run, OTel interop section, honest limits section.
+- [x] `docs/adr/`: Redis over Temporal; no ClickHouse; `runc` default with `runsc` option; SSE over WebSocket.
+- [x] `SECURITY.md`, `CONTRIBUTING.md`, issue/PR templates, `v0.1.0` release.
 
 **Accept:** README, ADRs, security/contributing docs, and templates are committed and `v0.1.0` is tagged.
 
