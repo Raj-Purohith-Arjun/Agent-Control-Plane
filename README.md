@@ -146,14 +146,3 @@ Contributions and conventions are in [CONTRIBUTING.md](CONTRIBUTING.md); the arc
 rules every change follows are in [AGENTS.md](AGENTS.md).
 
 ---
-
-### Adding the screenshot
-
-Delete this section once done.
-
-1. `docker compose up -d --build`, then
-   `uv run --env-file .env python scripts/dev_token.py`.
-2. Open `localhost:3000`, start a run, and capture it mid-execution so the graph has both
-   completed and in-flight nodes.
-3. Save as `docs/img/console.png` (a GIF of a live run is better if you can manage it),
-   then move the image line out of the comment near the top.
