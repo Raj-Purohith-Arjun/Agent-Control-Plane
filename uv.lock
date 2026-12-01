@@ -66,7 +66,7 @@ wheels = [
 
 [[package]]
 name = "api"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "apps/api" }
 dependencies = [
     { name = "contracts" },
@@ -313,7 +313,7 @@ wheels = [
 
 [[package]]
 name = "contracts"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/contracts" }
 dependencies = [
     { name = "pydantic" },
@@ -721,7 +721,7 @@ wheels = [
 
 [[package]]
 name = "multi-tenant-agent-platform-telemetry-console"
-version = "0.1.0"
+version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
     { name = "api" },
@@ -1180,7 +1180,7 @@ wheels = [
 
 [[package]]
 name = "sandbox"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "apps/sandbox" }
 dependencies = [
     { name = "contracts" },
@@ -1274,7 +1274,7 @@ wheels = [
 
 [[package]]
 name = "worker"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "apps/worker" }
 dependencies = [
     { name = "anthropic" },
