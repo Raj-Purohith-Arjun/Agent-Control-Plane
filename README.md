@@ -3,10 +3,10 @@
 Run LLM agents for multiple tenants on one Redis, with hard isolation, enforced budgets,
 and a live console showing every step.
 
-[![ci](https://github.com/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console/actions/workflows/ci.yml/badge.svg)](https://github.com/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console/actions/workflows/ci.yml)
-[![license](https://img.shields.io/github/license/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console)](LICENSE)
+[![ci](https://github.com/Raj-Purohith-Arjun/Agent-Control-Plane/actions/workflows/ci.yml/badge.svg)](https://github.com/Raj-Purohith-Arjun/Agent-Control-Plane/actions/workflows/ci.yml)
+[![license](https://img.shields.io/github/license/Raj-Purohith-Arjun/Agent-Control-Plane)](LICENSE)
 ![python](https://img.shields.io/badge/python-3.12-blue)
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Raj-Purohith-Arjun/multi-tenant-_agent_platform_telemetry_console)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Raj-Purohith-Arjun/Agent-Control-Plane)
 
 Most agent observability tools record what an agent did. This one runs it. The API owns
 run lifecycle, tenant isolation and quotas; the worker owns the agent loop, leases and
