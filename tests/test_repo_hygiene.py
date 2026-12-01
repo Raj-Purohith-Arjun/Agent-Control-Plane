@@ -33,6 +33,13 @@ def test_every_image_is_pinned_by_digest() -> None:
     assert [image for image in images if not DIGEST.search(image)] == []
 
 
+def test_compose_requires_jwt_secret_without_fallback() -> None:
+    # A default committed here would let anyone forge tokens.
+    values = re.findall(r"^\s*JWT_SECRET:\s*(.+)$", _read(COMPOSE), re.MULTILINE)
+    assert len(values) == 2
+    assert all(value.startswith('"${JWT_SECRET:?') for value in values), values
+
+
 def test_python_services_build_from_shared_dockerfile() -> None:
     assert _read(COMPOSE).count("dockerfile: docker/python.Dockerfile") == 2
     assert not any(image.startswith("python:") for image in _compose_images())

@@ -5,6 +5,7 @@
 ### Breaking
 
 - The API refuses to start, and `scripts/dev_token.py` exits with an error, when `JWT_SECRET` is shorter than 32 bytes (RFC 7518 section 3.2).
+- `docker-compose.yml` no longer supplies a default `JWT_SECRET`. Compose commands fail until it is set in `.env` or the environment.
 
 ## v0.2.0 — 2026-11-30
 

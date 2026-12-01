@@ -87,6 +87,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Compose has no default secret; every later compose command needs one.
+      - name: Generate throwaway JWT secret
+        run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
       - name: Build images
         run: docker compose build api worker
 

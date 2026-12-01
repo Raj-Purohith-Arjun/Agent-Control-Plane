@@ -40,7 +40,7 @@ For the full stack — API, worker, Redis, Jaeger and the console:
 ```bash
 cp .env.example .env
 # Edit .env and set JWT_SECRET (it ships empty). .env.example shows how to generate one;
-# the API refuses to start with fewer than 32 bytes.
+# Compose will not run without it, and the API refuses to start with fewer than 32 bytes.
 docker compose up -d --build
 uv run --env-file .env python scripts/dev_token.py   # mints tokens for three demo tenants
 ```
@@ -48,7 +48,7 @@ uv run --env-file .env python scripts/dev_token.py   # mints tokens for three de
 The same commands work in PowerShell.
 
 Console at `localhost:3000`, traces at `localhost:16686`. Or open the repo in Codespaces
-with the badge above and skip local setup entirely.
+with the badge above to skip installing tools locally; set `JWT_SECRET` in `.env` there too.
 
 ## How it works
 
