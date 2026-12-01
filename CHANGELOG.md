@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- The API refuses to start, and `scripts/dev_token.py` exits with an error, when `JWT_SECRET` is shorter than 32 bytes (RFC 7518 section 3.2).
+
 ## v0.2.0 — 2026-11-30
 
 ### Breaking

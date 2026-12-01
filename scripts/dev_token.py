@@ -5,6 +5,7 @@ import sys
 import time
 
 import jwt
+from contracts import validate_jwt_secret
 
 DEMO_TENANTS = ("acme", "globex", "initech")
 DEFAULT_SCOPES = ["runs:read", "runs:write"]
@@ -23,9 +24,10 @@ def mint_hs256(tenant_id: str, secret: str, ttl_s: int = 86400) -> str:
 
 
 def main() -> int:
-    secret = os.getenv("JWT_SECRET", "").strip()
-    if not secret:
-        print("JWT_SECRET must be set", file=sys.stderr)
+    try:
+        secret = validate_jwt_secret(os.getenv("JWT_SECRET", ""))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
         return 1
     for tenant in DEMO_TENANTS:
         print(f"{tenant}: {mint_hs256(tenant, secret)}")

@@ -27,7 +27,7 @@ from worker.replay import (
     replay_run,
 )
 
-from api.auth import TenantContext, require_scope
+from api.auth import TenantContext, load_jwt_secret, require_scope
 from api.config import ApiSettings
 from api.events import EventPage, EventStore, format_sse
 from api.in_process_worker import notify_run_queued, run_in_process_worker
@@ -37,6 +37,7 @@ from api.runs import RunListPage, RunNotFoundError, RunStore, StaleVersionError
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    load_jwt_secret()  # fail startup rather than accept forgeable tokens
     if os.getenv("RUN_WORKER_IN_PROCESS", "0").strip() != "1":
         yield
         return

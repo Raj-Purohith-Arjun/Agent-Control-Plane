@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from typing import Annotated, Any
 
 import jwt
+from contracts import validate_jwt_secret
 from contracts._types import ContractModel, SafeId
 from fastapi import Depends, Header, HTTPException, status
 from pydantic import ValidationError
@@ -75,14 +76,20 @@ def decode_token(token: str, secret: str) -> TenantContext:
         raise unauthorized from exc
 
 
+def load_jwt_secret() -> str:
+    """Return JWT_SECRET, raising ValueError if it is too weak for HS256."""
+    return validate_jwt_secret(os.getenv("JWT_SECRET", ""))
+
+
 def _get_jwt_secret() -> str:
-    secret = os.getenv("JWT_SECRET", "").strip()
-    if not secret:
+    # Startup already checks this; re-check for servers run without lifespan.
+    try:
+        return load_jwt_secret()
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="JWT_SECRET is not configured",
-        )
-    return secret
+        ) from exc
 
 
 def get_tenant_context(

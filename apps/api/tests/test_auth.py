@@ -13,7 +13,7 @@ from api.app import app, get_redis
 from api.auth import mint_token
 from httpx import ASGITransport, AsyncClient
 
-SECRET = "test-jwt-secret-for-unit-tests"
+SECRET = "test-jwt-secret-with-at-least-32-bytes"
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -35,7 +35,7 @@ async def test_bad_signature_returns_401() -> None:
     token = mint_token(
         tenant_id="tenant_a",
         scopes=["runs:read"],
-        secret="wrong-secret",
+        secret="wrong-jwt-secret-with-at-least-32-bytes",
     )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"

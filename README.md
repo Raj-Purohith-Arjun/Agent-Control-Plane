@@ -39,7 +39,8 @@ For the full stack — API, worker, Redis, Jaeger and the console:
 
 ```bash
 cp .env.example .env
-# Edit .env and set JWT_SECRET to a random string of 32+ characters. It ships empty.
+# Edit .env and set JWT_SECRET (it ships empty). .env.example shows how to generate one;
+# the API refuses to start with fewer than 32 bytes.
 docker compose up -d --build
 uv run --env-file .env python scripts/dev_token.py   # mints tokens for three demo tenants
 ```
