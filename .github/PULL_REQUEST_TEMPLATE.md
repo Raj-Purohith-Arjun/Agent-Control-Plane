@@ -10,4 +10,4 @@ Describe what this PR changes and which step/issue it addresses.
 - [ ] `uv run pytest -q` green (no existing tests deleted or weakened)
 - [ ] `pnpm --dir apps/web gen:types && pnpm --dir apps/web lint && pnpm --dir apps/web test && pnpm --dir apps/web build` green (when touching contracts or web)
 - [ ] Every modified/added file is < 300 lines
-- [ ] Any new dependency is justified under `## Dependency choices` in `README.md`
+- [ ] Any new dependency is justified under `## Dependency choices` in `CONTRIBUTING.md`

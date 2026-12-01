@@ -41,7 +41,7 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 4. `uv run mypy packages apps --ignore-missing-imports` clean.
 5. `docker compose up -d --build` → all services healthy.
 6. CI green on the branch.
-7. No new dependency without one line in `README.md` saying why.
+7. No new dependency without one line in `CONTRIBUTING.md` saying why.
 8. Branch per step: `step-NN-slug`. Squash-merge to `main`.
 
 ---

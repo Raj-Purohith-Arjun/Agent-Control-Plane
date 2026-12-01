@@ -39,9 +39,12 @@ For the full stack — API, worker, Redis, Jaeger and the console:
 
 ```bash
 cp .env.example .env
+# Edit .env and set JWT_SECRET to a random string of 32+ characters. It ships empty.
 docker compose up -d --build
-uv run python scripts/dev_token.py     # mints tokens for three demo tenants
+uv run --env-file .env python scripts/dev_token.py   # mints tokens for three demo tenants
 ```
+
+The same commands work in PowerShell.
 
 Console at `localhost:3000`, traces at `localhost:16686`. Or open the repo in Codespaces
 with the badge above and skip local setup entirely.
@@ -147,7 +150,8 @@ rules every change follows are in [AGENTS.md](AGENTS.md).
 
 Delete this section once done.
 
-1. `docker compose up -d --build`, then `uv run python scripts/dev_token.py`.
+1. `docker compose up -d --build`, then
+   `uv run --env-file .env python scripts/dev_token.py`.
 2. Open `localhost:3000`, start a run, and capture it mid-execution so the graph has both
    completed and in-flight nodes.
 3. Save as `docs/img/console.png` (a GIF of a live run is better if you can manage it),
