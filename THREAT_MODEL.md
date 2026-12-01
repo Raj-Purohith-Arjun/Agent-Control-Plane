@@ -1,6 +1,6 @@
-# Threat Model — Sandbox & Tool Execution
+# Threat Model — Sandbox, Tool Execution & Event Log
 
-This document scopes the security boundaries of `apps/sandbox` and the worker tool layer honestly.
+This document scopes the security boundaries of `apps/sandbox`, the worker tool layer and the replay event log honestly.
 
 ## 1. What the sandbox boundary stops
 
@@ -37,3 +37,14 @@ docker run --rm --name <id> --runtime <runc|runsc> \
 ## 5. Graceful degradation without a Docker socket
 
 - In environments without a Docker daemon/socket (e.g. free-tier PaaS hosts), `run_python_sandbox` returns `SandboxResult(ok=False, error="sandbox unavailable: ...")` and `SandboxPythonTool` surfaces a typed `ToolResult(ok=False)` (`tool.error` event) so the agent run completes cleanly instead of crashing the worker.
+
+## 6. Event-log integrity: what replay can and cannot detect
+
+Each event stores `event_hash = SHA-256(seq, type, canonical payload, prev_hash)`. `POST /v1/runs/{id}/replay` checks this chain, validates each payload against its event type, then re-executes the run and compares the result.
+
+- **The hash is unkeyed**, and **the head hash is not anchored outside the stream**. Anyone with Redis write access can rewrite the whole stream or any suffix of it, or truncate its tail, and produce a valid chain.
+- **Detected (HTTP 409):** an empty or missing stream, malformed events, payloads that do not match their event type, sequence gaps, and edits that don't recompute hashes (to `seq`, `type`, `payload` or the hash links).
+- **What re-execution adds:** replay rejects a log that disagrees with the re-executed trajectory or with the stored status, halt reason, step or token count. A consistent forgery (for example altered model text or side-effecting tool results, which are read from the log) can still report `matched: true`.
+- **Not covered by the hash:** `ts`, `run_id` and `tenant_id`. A changed but valid timestamp is not detected.
+
+The chain detects corruption and edits that don't recompute hashes. It is **not** proof of authenticity against an attacker who can write to Redis. See [ADR 0005](docs/adr/0005-unkeyed-event-hash-chain.md) for why this is accepted and how to upgrade it.

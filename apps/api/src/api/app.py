@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from contracts import HealthzResponse, RunConfig, RunState
+from contracts import HaltReason, HealthzResponse, RunConfig, RunState
 from fastapi import (
     Body,
     Depends,
@@ -20,6 +20,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from redis.asyncio import Redis, from_url
 from redis.exceptions import RedisError
+from worker.replay import (
+    ReplayIntegrityError,
+    ReplayMismatchError,
+    ReplayReport,
+    replay_run,
+)
 
 from api.auth import TenantContext, require_scope
 from api.config import ApiSettings
@@ -194,7 +200,12 @@ async def cancel_run(
             status_code=status.HTTP_409_CONFLICT,
             detail="concurrent modification",
         ) from exc
-    await events.append_event(tenant.tenant_id, state.run_id, "run.cancelled")
+    await events.append_event(
+        tenant.tenant_id,
+        state.run_id,
+        "run.cancelled",
+        {"halt_reason": HaltReason.CANCELLED.value},
+    )
     return state
 
 
@@ -262,3 +273,25 @@ async def stream_run_events(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post("/v1/runs/{run_id}/replay", response_model=ReplayReport)
+async def replay_run_endpoint(
+    run_id: str,
+    tenant: Annotated[TenantContext, Depends(require_scope("runs:write"))],
+    store: Annotated[RunStore, Depends(get_run_store)],
+) -> ReplayReport:
+    try:
+        await store.get_run(tenant.tenant_id, run_id)
+    except RunNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="run not found",
+        ) from exc
+    try:
+        return await replay_run(store.redis, tenant.tenant_id, run_id)
+    except (ReplayIntegrityError, ReplayMismatchError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc

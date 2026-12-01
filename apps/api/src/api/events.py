@@ -4,7 +4,7 @@ import json
 from collections.abc import AsyncIterator, Mapping
 from typing import Any, cast
 
-from contracts import Event, EventType, keys
+from contracts import GENESIS_HASH, Event, EventType, compute_event_hash, keys
 from contracts._types import ContractModel, utc_now
 from pydantic import JsonValue
 from redis.asyncio import Redis
@@ -22,6 +22,9 @@ if #last > 0 then
     local major = dash and tonumber(string.sub(last_id, 1, dash - 1)) or tonumber(last_id)
     next_seq = major + 1
 end
+if next_seq ~= tonumber(ARGV[4]) then
+    return 0
+end
 local stream_id = tostring(next_seq) .. '-0'
 redis.call(
     'XADD',
@@ -30,7 +33,9 @@ redis.call(
     'seq', tostring(next_seq),
     'type', ARGV[1],
     'ts', ARGV[2],
-    'payload', ARGV[3]
+    'payload', ARGV[3],
+    'prev_hash', ARGV[5],
+    'event_hash', ARGV[6]
 )
 return next_seq
 """
@@ -76,25 +81,46 @@ class EventStore:
     ) -> Event:
         ts = utc_now()
         body = {} if payload is None else payload
-        seq = cast(
-            int,
-            await self.redis.eval(  # type: ignore[misc]
-                _APPEND_EVENT_SCRIPT,
-                1,
-                keys.run_events_key(tenant_id, run_id),
-                event_type,
-                ts.isoformat(),
-                json.dumps(body, separators=(",", ":")),
-            ),
-        )
-        return Event(
-            seq=int(seq),
-            run_id=run_id,
-            tenant_id=tenant_id,
-            type=event_type,
-            ts=ts,
-            payload=body,
-        )
+        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"))
+        stream_key = keys.run_events_key(tenant_id, run_id)
+
+        for _ in range(5):
+            last = await self.redis.xrevrange(stream_key, "+", "-", count=1)
+            if last and last[0][1] is not None:
+                last_fields = last[0][1]
+                expected_seq = int(last_fields["seq"]) + 1
+                prev_hash = str(last_fields.get("event_hash", GENESIS_HASH))
+            else:
+                expected_seq = 1
+                prev_hash = GENESIS_HASH
+
+            event_hash = compute_event_hash(
+                expected_seq, event_type, canonical, prev_hash
+            )
+            seq = cast(
+                int,
+                await self.redis.eval(  # type: ignore[misc]
+                    _APPEND_EVENT_SCRIPT,
+                    1,
+                    stream_key,
+                    event_type,
+                    ts.isoformat(),
+                    canonical,
+                    str(expected_seq),
+                    prev_hash,
+                    event_hash,
+                ),
+            )
+            if seq > 0:
+                return Event(
+                    seq=int(seq),
+                    run_id=run_id,
+                    tenant_id=tenant_id,
+                    type=event_type,
+                    ts=ts,
+                    payload=body,
+                )
+        raise RuntimeError(f"failed to append event to {stream_key} after retries")
 
     async def list_events(
         self,

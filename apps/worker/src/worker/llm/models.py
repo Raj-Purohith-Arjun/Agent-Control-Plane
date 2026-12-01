@@ -1,19 +1,9 @@
 import json
-from enum import StrEnum
 from typing import Any, Literal, Self
 
-from contracts import Tool, ToolCall, ToolResult
+from contracts import StopReason, Tool, ToolCall, ToolResult
 from contracts._types import ContractModel, SafeId
 from pydantic import Field, JsonValue, NonNegativeInt, computed_field, model_validator
-
-
-class StopReason(StrEnum):
-    END_TURN = "end_turn"
-    TOOL_USE = "tool_use"
-    MAX_TOKENS = "max_tokens"
-    STOP_SEQUENCE = "stop_sequence"
-    REFUSAL = "refusal"
-    OTHER = "other"
 
 
 class Usage(ContractModel):

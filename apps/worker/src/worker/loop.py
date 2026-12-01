@@ -16,6 +16,7 @@ from worker.telemetry import RunTelemetry, mark_span_error
 from worker.tool_runner import (
     call_llm_with_telemetry,
     canonical_call_signature,
+    llm_response_payload,
     log_event,
     record_token_quota,
     run_tool_with_telemetry,
@@ -158,7 +159,9 @@ class AgentRunner:
                 expected_version=state.version,
                 updater=lambda s: s.model_copy(update={"status": RunStatus.RUNNING}),
             )
-            await self.events.append_event(tenant_id, run_id, "run.started")
+            await self.events.append_event(
+                tenant_id, run_id, "run.started", {"prompt": prompt}
+            )
             log_event("run.started", run_id=run_id, tenant_id=tenant_id)
 
         while True:
@@ -213,11 +216,7 @@ class AgentRunner:
                 tenant_id,
                 run_id,
                 "llm.response",
-                {
-                    "step": step_num,
-                    "stop_reason": resp.stop_reason.value,
-                    "tokens": resp.usage.total_tokens,
-                },
+                llm_response_payload(step_num, resp),
             )
             new_tokens = state.tokens_used + resp.usage.total_tokens
             await record_token_quota(self.redis, tenant_id, resp.usage.total_tokens)

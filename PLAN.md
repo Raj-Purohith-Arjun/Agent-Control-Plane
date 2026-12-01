@@ -195,13 +195,15 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 Use the buffer first. If Days 0–5 landed clean, build **deterministic replay**:
 
 ### S18 — replay
-- [ ] `POST /v1/runs/{id}/replay`: rebuild a run from its event log against a recorded-response provider; assert an identical trajectory (same tool calls, same order, same halt).
-- [ ] Side-effecting tools are **not** re-fired on replay; the operation log is consulted instead (a rollback that replays an already-fired effect is its own failure class).
-- [ ] Test: replay of a recorded run is byte-identical in trajectory; a tampered event log fails the replay check.
+- [x] `POST /v1/runs/{id}/replay`: rebuild a run from its event log against a recorded-response provider; assert an identical trajectory (same tool calls, same order, same halt).
+- [x] Side-effecting tools are **not** re-fired on replay; the operation log is consulted instead (a rollback that replays an already-fired effect is its own failure class).
+- [x] Test: replay of a recorded run is byte-identical in trajectory; a tampered event log fails the replay check.
 
 **Accept:** replay produces a byte-identical trajectory without re-firing side effects, and tampered logs fail.
 
 This is the feature no competing OSS console has, and it falls out almost free once S7 + S10 + S11 exist.
+
+**Follow-up (not scheduled):** export the event payload models in `contracts/payloads.py` to JSON Schema. S14 generates the console's TypeScript from those schemas, so it currently has no typed knowledge of event payloads.
 
 ---
 

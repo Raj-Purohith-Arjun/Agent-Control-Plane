@@ -1279,6 +1279,7 @@ source = { editable = "apps/worker" }
 dependencies = [
     { name = "anthropic" },
     { name = "contracts" },
+    { name = "fakeredis", extra = ["lua"] },
     { name = "httpx" },
     { name = "openai" },
     { name = "opentelemetry-api" },
@@ -1293,6 +1294,7 @@ dependencies = [
 requires-dist = [
     { name = "anthropic", specifier = ">=1.8.0" },
     { name = "contracts", editable = "packages/contracts" },
+    { name = "fakeredis", extras = ["lua"], specifier = ">=2.41.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "openai", specifier = ">=3.19.2" },
     { name = "opentelemetry-api", specifier = ">=1.45.2" },

@@ -20,6 +20,15 @@ class HaltReason(StrEnum):
     ERROR = "error"
 
 
+class StopReason(StrEnum):
+    END_TURN = "end_turn"
+    TOOL_USE = "tool_use"
+    MAX_TOKENS = "max_tokens"
+    STOP_SEQUENCE = "stop_sequence"
+    REFUSAL = "refusal"
+    OTHER = "other"
+
+
 EventType = Literal[
     "run.queued",
     "run.started",

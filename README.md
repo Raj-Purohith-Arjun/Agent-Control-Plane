@@ -76,8 +76,9 @@ The worker emits OTel GenAI spans (`invoke_agent`, `chat`, `execute_tool`) and m
 
 - **`runc` vs `runsc`:** Default `SANDBOX_RUNTIME=runc` shares the host Linux kernel; genuinely untrusted multi-tenant code requires `SANDBOX_RUNTIME=runsc` (gVisor). See [THREAT_MODEL.md](THREAT_MODEL.md).
 - **No Docker socket on free-tier hosts:** Sandbox tools degrade cleanly to `ToolResult(ok=False)` rather than crashing the run.
+- **Replay does not run on Redis itself:** it executes against an in-memory Redis implementation (`fakeredis`), so divergence in Lua semantics is possible, though unverified.
 - **Redis over Temporal / no ClickHouse:** Designed for operational simplicity on a single Redis 8 instance; long-term trace analytics belong in your OTel backend.
-- **Architecture Decision Records:** [`0001-redis-over-temporal`](docs/adr/0001-redis-over-temporal.md) · [`0002-no-clickhouse`](docs/adr/0002-no-clickhouse.md) · [`0003-runc-default-with-runsc-option`](docs/adr/0003-runc-default-with-runsc-option.md) · [`0004-sse-over-websocket`](docs/adr/0004-sse-over-websocket.md)
+- **Architecture Decision Records:** [`0001-redis-over-temporal`](docs/adr/0001-redis-over-temporal.md) · [`0002-no-clickhouse`](docs/adr/0002-no-clickhouse.md) · [`0003-runc-default-with-runsc-option`](docs/adr/0003-runc-default-with-runsc-option.md) · [`0004-sse-over-websocket`](docs/adr/0004-sse-over-websocket.md) · [`0005-unkeyed-event-hash-chain`](docs/adr/0005-unkeyed-event-hash-chain.md)
 
 ## Dependency choices
 - `fastapi`/`uvicorn`: async API server for `apps/api`.
@@ -87,7 +88,7 @@ The worker emits OTel GenAI spans (`invoke_agent`, `chat`, `execute_tool`) and m
 - `ruff`: lightweight formatter for `make fmt`.
 - `anthropic`, `openai` (worker only): official LLM SDKs. They give typed responses (`Message`, `ChatCompletion`) and default retries, and accept an injected `http_client`, so tests run offline against `MockTransport`. The `openai` client also talks to Ollama through its OpenAI-compatible `base_url`.
 - `pyjwt` (api only): HS256 JWT minting and verification; hand-rolled token parsing is where subtle bugs become security bugs.
-- `fakeredis[lua]` (dev only): in-memory async Redis with Lua scripting so CAS and stream tests run in CI without a live Redis container.
+- `fakeredis[lua]` (worker runtime, and tests): provides the isolated in-memory store that replay runs against, so re-execution never writes to the real Redis. The `lua` extra runs the CAS and stream scripts; tests also use it in place of a live Redis container.
 - `httpx` (worker runtime): async REST transport for `GeminiProvider` (`generateContent` endpoint) without adding a heavy Google SDK dependency.
 - `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` (worker only): GenAI span tree and metrics exported over OTLP/HTTP (`4318`) without native `grpcio` bloat.
 - `json-schema-to-typescript`, `vitest`, `@vitejs/plugin-react`, `@testing-library/react`, `jsdom` (web dev only): deterministic TypeScript contract generation from Python JSON Schemas and fast offline React/console tests in CI.
