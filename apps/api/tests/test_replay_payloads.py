@@ -148,7 +148,7 @@ async def test_replay_returns_409_when_decoding_raises_recursion_error(
         raise RecursionError("simulated stack overflow")
 
     # Forces the branch on every platform, independent of stack size.
-    monkeypatch.setattr("worker.replay._canonical_json", overflow)
+    monkeypatch.setattr("worker.replay_verify._canonical_json", overflow)
     token = mint_token(
         tenant_id="acme", scopes=["runs:read", "runs:write"], secret=SECRET
     )

@@ -1,14 +1,12 @@
 """Deterministic run replay engine with event-log integrity verification."""
 
 import hashlib
-import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import fakeredis.aioredis
 from contracts import (
-    GENESIS_HASH,
     Event,
     EventType,
     HaltReason,
@@ -16,15 +14,12 @@ from contracts import (
     RunStatus,
     Tool,
     ToolCall,
-    compute_event_hash,
     keys,
-    validate_event_payload,
 )
 from contracts._types import ContractModel
 from pydantic import BaseModel
 from redis.asyncio import Redis
 
-from worker.events import _row_to_event
 from worker.llm import (
     ChatMessage,
     LLMClient,
@@ -35,11 +30,21 @@ from worker.llm import (
     Usage,
 )
 from worker.loop import AgentRunner
+from worker.replay_verify import (
+    ReplayIntegrityError,
+    _canonical_json,
+    verify_stream_integrity,
+)
 from worker.tools import default_tools
 
-
-class ReplayIntegrityError(Exception):
-    """Raised when the recorded event stream fails integrity or chain checks."""
+__all__ = [
+    "RecordedLLM",
+    "ReplayIntegrityError",
+    "ReplayMismatchError",
+    "ReplayReport",
+    "replay_run",
+    "verify_stream_integrity",
+]
 
 
 class ReplayMismatchError(Exception):
@@ -53,58 +58,6 @@ class ReplayReport(ContractModel):
     trajectory_digest: str
     status: RunStatus
     halt_reason: HaltReason | None = None
-
-
-def _canonical_json(data: Any) -> str:
-    return json.dumps(data, sort_keys=True, separators=(",", ":"))
-
-
-def verify_stream_integrity(
-    tenant_id: str,
-    run_id: str,
-    rows: Sequence[tuple[Any, Mapping[Any, Any] | None]],
-) -> list[Event]:
-    """Verify monotonic 1..N sequence and SHA-256 hash chain over stream rows."""
-    if not rows:
-        raise ReplayIntegrityError("event stream is empty")
-
-    events: list[Event] = []
-    expected_prev = GENESIS_HASH
-    for expected_seq, (_, fields) in enumerate(rows, start=1):
-        if fields is None:
-            raise ReplayIntegrityError(f"missing fields at seq {expected_seq}")
-        try:
-            seq = int(fields["seq"])
-            event_type = str(fields["type"])
-            raw_payload = str(fields.get("payload", "{}"))
-            prev_hash = str(fields["prev_hash"])
-            event_hash = str(fields["event_hash"])
-            canonical = _canonical_json(json.loads(raw_payload))
-        except (KeyError, ValueError, TypeError, RecursionError) as exc:
-            raise ReplayIntegrityError(
-                f"malformed event at seq {expected_seq}"
-            ) from exc
-
-        if seq != expected_seq:
-            raise ReplayIntegrityError(
-                f"sequence gap: expected {expected_seq}, got {seq}"
-            )
-        if prev_hash != expected_prev:
-            raise ReplayIntegrityError(f"broken prev_hash link at seq {seq}")
-
-        expected_hash = compute_event_hash(seq, event_type, canonical, prev_hash)
-        if event_hash != expected_hash:
-            raise ReplayIntegrityError(f"hash mismatch at seq {seq}")
-
-        # A consistent hash proves nothing about shape, and ts is not hashed.
-        try:
-            event = _row_to_event(tenant_id, run_id, fields)
-            validate_event_payload(event.type, event.payload)
-        except (KeyError, ValueError, RecursionError) as exc:
-            raise ReplayIntegrityError(f"malformed event at seq {seq}") from exc
-        events.append(event)
-        expected_prev = event_hash
-    return events
 
 
 class RecordedLLM(LLMClient):
