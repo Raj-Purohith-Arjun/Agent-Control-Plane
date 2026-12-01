@@ -18,6 +18,7 @@
 
 - The event hash has a single definition in `packages/contracts` (`compute_event_hash`, `GENESIS_HASH`), used by both the API and the worker.
 - `StopReason` is defined in `contracts`; it is still importable from `worker.llm`.
+- `fakeredis[lua]` is now a runtime dependency of the worker (and so of the API): replay runs against it.
 
 ### Fixed
 

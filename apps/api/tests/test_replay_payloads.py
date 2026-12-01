@@ -112,7 +112,8 @@ async def test_replay_rejects_deeply_nested_payload_with_409(
         tenant_id="acme", scopes=["runs:read", "runs:write"], secret=SECRET
     )
     headers = {"Authorization": f"Bearer {token}"}
-    # Deep enough to overflow json.loads on every supported Python version.
+    # Whether json.loads overflows here depends on the platform's stack size. The
+    # hash is correct, so the event is rejected as malformed either way.
     depth = 100_000
     nested = '{"v":' + "[" * depth + "]" * depth + "}"
     async with AsyncClient(
@@ -122,7 +123,6 @@ async def test_replay_rejects_deeply_nested_payload_with_409(
         run_id = str(created.json()["run_id"])
         stream_key = keys.run_events_key("acme", run_id)
         await fake_redis.delete(stream_key)
-        # The hashes are never compared: decoding fails first.
         await fake_redis.xadd(
             stream_key,
             {
@@ -131,10 +131,33 @@ async def test_replay_rejects_deeply_nested_payload_with_409(
                 "ts": "2026-11-30T00:00:00+00:00",
                 "payload": nested,
                 "prev_hash": GENESIS_HASH,
-                "event_hash": GENESIS_HASH,
+                "event_hash": compute_event_hash(1, "run.queued", nested, GENESIS_HASH),
             },
             id="1-0",
         )
+
+        resp = await client.post(f"/v1/runs/{run_id}/replay", headers=headers)
+        assert resp.status_code == 409
+        assert resp.json()["detail"] == "malformed event at seq 1"
+
+
+async def test_replay_returns_409_when_decoding_raises_recursion_error(
+    fake_redis: fakeredis.aioredis.FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def overflow(data: Any) -> str:
+        raise RecursionError("simulated stack overflow")
+
+    # Forces the branch on every platform, independent of stack size.
+    monkeypatch.setattr("worker.replay._canonical_json", overflow)
+    token = mint_token(
+        tenant_id="acme", scopes=["runs:read", "runs:write"], secret=SECRET
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        created = await client.post("/v1/runs", headers=headers)
+        run_id = str(created.json()["run_id"])
 
         resp = await client.post(f"/v1/runs/{run_id}/replay", headers=headers)
         assert resp.status_code == 409
