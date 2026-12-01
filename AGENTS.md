@@ -36,7 +36,7 @@ It is **not** another LLM tracing UI.
 - Cross-tenant reads return **404**, never 403 — a 403 leaks existence.
 - Every new behaviour ships with pytest tests. **Never delete or weaken an existing test to make it pass.**
 - Structured JSON logging with `run_id` and `tenant_id` on every line.
-- Files under 300 lines. No new dependency without a line in `README.md` saying why.
+- Files under 300 lines. No new dependency without a line in `CONTRIBUTING.md` saying why.
 - Never `git push` or `git commit` unless asked.
 
 ## Commands
@@ -55,7 +55,7 @@ make demo                       # end-to-end run with the deterministic FakeProv
 ## Definition of done
 
 Tests green · ruff clean · mypy clean · `docker compose up` healthy · CI green ·
-no unjustified dependency · branch named `step-NN-slug`.
+no unjustified dependency (see `CONTRIBUTING.md`) · branch named `step-NN-slug`.
 
 ## Working agreement with humans
 
