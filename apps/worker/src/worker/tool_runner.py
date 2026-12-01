@@ -91,7 +91,9 @@ async def execute_tool(
     except ValidationError as exc:
         result = ToolResult(call_id=call.id, ok=False, error=str(exc))
     except Exception as exc:  # noqa: BLE001
-        result = ToolResult(call_id=call.id, ok=False, error=str(exc))
+        # str(exc) can be empty (e.g. TimeoutError()), which ToolResult rejects.
+        error = str(exc) or type(exc).__name__
+        result = ToolResult(call_id=call.id, ok=False, error=error)
 
     if idem_redis_key is not None and result.ok:
         await redis.set(idem_redis_key, result.model_dump_json(), ex=86400)

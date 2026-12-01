@@ -1,16 +1,14 @@
 """Redis-stream event log and resumable SSE streaming."""
 
-import hashlib
 import json
 from collections.abc import AsyncIterator, Mapping
 from typing import Any, cast
 
-from contracts import Event, EventType, keys
+from contracts import GENESIS_HASH, Event, EventType, compute_event_hash, keys
 from contracts._types import ContractModel, utc_now
 from pydantic import JsonValue
 from redis.asyncio import Redis
 
-GENESIS_HASH = "0" * 64
 TERMINAL_EVENT_TYPES: frozenset[str] = frozenset(
     {"run.halted", "run.completed", "run.failed", "run.cancelled"}
 )
@@ -41,13 +39,6 @@ redis.call(
 )
 return next_seq
 """
-
-
-def _compute_event_hash(
-    seq: int, event_type: str, canonical_payload: str, prev_hash: str
-) -> str:
-    raw = f"{seq}:{event_type}:{canonical_payload}:{prev_hash}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 class EventPage(ContractModel):
@@ -103,7 +94,7 @@ class EventStore:
                 expected_seq = 1
                 prev_hash = GENESIS_HASH
 
-            event_hash = _compute_event_hash(
+            event_hash = compute_event_hash(
                 expected_seq, event_type, canonical, prev_hash
             )
             seq = cast(

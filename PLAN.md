@@ -203,6 +203,8 @@ Use the buffer first. If Days 0–5 landed clean, build **deterministic replay**
 
 This is the feature no competing OSS console has, and it falls out almost free once S7 + S10 + S11 exist.
 
+**Follow-up (not scheduled):** export the event payload models in `contracts/payloads.py` to JSON Schema. S14 generates the console's TypeScript from those schemas, so it currently has no typed knowledge of event payloads.
+
 ---
 
 ## Cut list — explicitly not in this sprint

@@ -1,16 +1,13 @@
 """Worker Redis-stream event appender compatible with the API SSE event log."""
 
-import hashlib
 import json
 from collections.abc import Mapping
 from typing import Any, cast
 
-from contracts import Event, EventType, keys
+from contracts import GENESIS_HASH, Event, EventType, compute_event_hash, keys
 from contracts._types import utc_now
 from pydantic import JsonValue
 from redis.asyncio import Redis
-
-GENESIS_HASH = "0" * 64
 
 _APPEND_EVENT_SCRIPT = """
 local last = redis.call('XREVRANGE', KEYS[1], '+', '-', 'COUNT', 1)
@@ -38,14 +35,6 @@ redis.call(
 )
 return next_seq
 """
-
-
-def compute_event_hash(
-    seq: int, event_type: str, canonical_payload: str, prev_hash: str
-) -> str:
-    """Compute SHA-256 link hash over (seq, type, canonical_payload, prev_hash)."""
-    raw = f"{seq}:{event_type}:{canonical_payload}:{prev_hash}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _row_to_event(tenant_id: str, run_id: str, fields: Mapping[Any, Any]) -> Event:

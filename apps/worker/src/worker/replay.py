@@ -8,6 +8,7 @@ from typing import Any
 
 import fakeredis.aioredis
 from contracts import (
+    GENESIS_HASH,
     Event,
     EventType,
     HaltReason,
@@ -15,13 +16,15 @@ from contracts import (
     RunStatus,
     Tool,
     ToolCall,
+    compute_event_hash,
     keys,
+    validate_event_payload,
 )
 from contracts._types import ContractModel
 from pydantic import BaseModel
 from redis.asyncio import Redis
 
-from worker.events import GENESIS_HASH, _row_to_event, compute_event_hash
+from worker.events import _row_to_event
 from worker.llm import (
     ChatMessage,
     LLMClient,
@@ -59,7 +62,7 @@ def _canonical_json(data: Any) -> str:
 def verify_stream_integrity(
     tenant_id: str,
     run_id: str,
-    rows: Sequence[tuple[Any, Mapping[Any, Any]]],
+    rows: Sequence[tuple[Any, Mapping[Any, Any] | None]],
 ) -> list[Event]:
     """Verify monotonic 1..N sequence and SHA-256 hash chain over stream rows."""
     if not rows:
@@ -76,8 +79,8 @@ def verify_stream_integrity(
             raw_payload = str(fields.get("payload", "{}"))
             prev_hash = str(fields["prev_hash"])
             event_hash = str(fields["event_hash"])
-            parsed_payload = json.loads(raw_payload)
-        except (KeyError, ValueError, TypeError) as exc:
+            canonical = _canonical_json(json.loads(raw_payload))
+        except (KeyError, ValueError, TypeError, RecursionError) as exc:
             raise ReplayIntegrityError(
                 f"malformed event at seq {expected_seq}"
             ) from exc
@@ -89,12 +92,17 @@ def verify_stream_integrity(
         if prev_hash != expected_prev:
             raise ReplayIntegrityError(f"broken prev_hash link at seq {seq}")
 
-        canonical = _canonical_json(parsed_payload)
         expected_hash = compute_event_hash(seq, event_type, canonical, prev_hash)
         if event_hash != expected_hash:
             raise ReplayIntegrityError(f"hash mismatch at seq {seq}")
 
-        events.append(_row_to_event(tenant_id, run_id, fields))
+        # A consistent hash proves nothing about shape, and ts is not hashed.
+        try:
+            event = _row_to_event(tenant_id, run_id, fields)
+            validate_event_payload(event.type, event.payload)
+        except (KeyError, ValueError, RecursionError) as exc:
+            raise ReplayIntegrityError(f"malformed event at seq {seq}") from exc
+        events.append(event)
         expected_prev = event_hash
     return events
 

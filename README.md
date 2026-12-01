@@ -77,7 +77,7 @@ The worker emits OTel GenAI spans (`invoke_agent`, `chat`, `execute_tool`) and m
 - **`runc` vs `runsc`:** Default `SANDBOX_RUNTIME=runc` shares the host Linux kernel; genuinely untrusted multi-tenant code requires `SANDBOX_RUNTIME=runsc` (gVisor). See [THREAT_MODEL.md](THREAT_MODEL.md).
 - **No Docker socket on free-tier hosts:** Sandbox tools degrade cleanly to `ToolResult(ok=False)` rather than crashing the run.
 - **Redis over Temporal / no ClickHouse:** Designed for operational simplicity on a single Redis 8 instance; long-term trace analytics belong in your OTel backend.
-- **Architecture Decision Records:** [`0001-redis-over-temporal`](docs/adr/0001-redis-over-temporal.md) · [`0002-no-clickhouse`](docs/adr/0002-no-clickhouse.md) · [`0003-runc-default-with-runsc-option`](docs/adr/0003-runc-default-with-runsc-option.md) · [`0004-sse-over-websocket`](docs/adr/0004-sse-over-websocket.md)
+- **Architecture Decision Records:** [`0001-redis-over-temporal`](docs/adr/0001-redis-over-temporal.md) · [`0002-no-clickhouse`](docs/adr/0002-no-clickhouse.md) · [`0003-runc-default-with-runsc-option`](docs/adr/0003-runc-default-with-runsc-option.md) · [`0004-sse-over-websocket`](docs/adr/0004-sse-over-websocket.md) · [`0005-unkeyed-event-hash-chain`](docs/adr/0005-unkeyed-event-hash-chain.md)
 
 ## Dependency choices
 - `fastapi`/`uvicorn`: async API server for `apps/api`.

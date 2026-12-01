@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 from pathlib import Path
+from typing import Any, cast
 
 import fakeredis.aioredis
 import pytest
@@ -140,10 +141,14 @@ async def test_replay_detects_tampered_event_payload(
             client, fake_redis, tmp_path, write_calls=write_calls
         )
         ev_key = keys.run_events_key("acme", run_id)
-        rows = await fake_redis.xrange(ev_key, "-", "+")
+        rows = cast(
+            list[tuple[str, dict[str, str]]],
+            (await fake_redis.xrange(ev_key, "-", "+")) or [],
+        )
         await fake_redis.delete(ev_key)
         for idx, (entry_id, fields) in enumerate(rows):
-            mutated = dict(fields)
+            # xadd's mapping type is invariant, so dict[str, str] is rejected.
+            mutated = cast(dict[Any, Any], dict(fields))
             if idx == 1:
                 mutated["payload"] = '{"prompt":"tampered"}'
             await fake_redis.xadd(ev_key, mutated, id=entry_id)
@@ -163,11 +168,85 @@ async def test_replay_detects_deleted_event_in_stream(
             client, fake_redis, tmp_path, write_calls=write_calls
         )
         ev_key = keys.run_events_key("acme", run_id)
-        rows = await fake_redis.xrange(ev_key, "-", "+")
+        rows = cast(
+            list[tuple[str, dict[str, str]]],
+            (await fake_redis.xrange(ev_key, "-", "+")) or [],
+        )
         await fake_redis.xdel(ev_key, rows[2][0])
 
         resp = await client.post(f"/v1/runs/{run_id}/replay", headers=_auth("acme"))
         assert resp.status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("event_hash", None),
+        ("prev_hash", None),
+        # ts is not hashed, so these pass the chain checks.
+        ("ts", None),
+        ("ts", "not-a-timestamp"),
+    ],
+)
+async def test_replay_rejects_malformed_event_with_409(
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    tmp_path: Path,
+    field: str,
+    value: str | None,
+) -> None:
+    write_calls: list[str] = []
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        run_id = await _create_and_execute_multi_step_run(
+            client, fake_redis, tmp_path, write_calls=write_calls
+        )
+        ev_key = keys.run_events_key("acme", run_id)
+        rows = cast(
+            list[tuple[str, dict[str, str]]],
+            (await fake_redis.xrange(ev_key, "-", "+")) or [],
+        )
+        await fake_redis.delete(ev_key)
+        for idx, (entry_id, fields) in enumerate(rows):
+            mutated = cast(dict[Any, Any], dict(fields))
+            if idx == 1:
+                if value is None:
+                    del mutated[field]
+                else:
+                    mutated[field] = value
+            await fake_redis.xadd(ev_key, mutated, id=entry_id)
+
+        resp = await client.post(f"/v1/runs/{run_id}/replay", headers=_auth("acme"))
+        assert resp.status_code == 409
+        assert resp.json()["detail"] == "malformed event at seq 2"
+
+
+@pytest.mark.parametrize("keep_key", [False, True], ids=["deleted", "empty"])
+async def test_replay_rejects_missing_or_empty_stream_with_409(
+    fake_redis: fakeredis.aioredis.FakeRedis, tmp_path: Path, keep_key: bool
+) -> None:
+    write_calls: list[str] = []
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        run_id = await _create_and_execute_multi_step_run(
+            client, fake_redis, tmp_path, write_calls=write_calls
+        )
+        ev_key = keys.run_events_key("acme", run_id)
+        if keep_key:
+            rows = cast(
+                list[tuple[str, dict[str, str]]],
+                (await fake_redis.xrange(ev_key, "-", "+")) or [],
+            )
+            await fake_redis.xdel(ev_key, *(entry_id for entry_id, _ in rows))
+        else:
+            await fake_redis.delete(ev_key)
+        assert await fake_redis.exists(ev_key) == int(keep_key)
+        assert await fake_redis.xlen(ev_key) == 0
+
+        resp = await client.post(f"/v1/runs/{run_id}/replay", headers=_auth("acme"))
+        assert resp.status_code == 409
+        assert resp.json()["detail"] == "event stream is empty"
 
 
 async def test_replay_cross_tenant_returns_404_and_missing_scope_403(

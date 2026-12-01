@@ -1,0 +1,25 @@
+# Changelog
+
+## v0.2.0 — 2026-11-30
+
+### Breaking
+
+- `run.cancelled` now requires `halt_reason`. Runs cancelled by a v0.1.0 API recorded an empty payload, so they fail replay verification with 409.
+  - Cancelled runs recorded by v0.2.0 pass this payload check, but replaying a cancelled run still returns 409: replay does not re-issue the cancel, so the trajectory diverges.
+
+### Added
+
+- Deterministic replay: `POST /v1/runs/{id}/replay` verifies the event log, re-executes the run against recorded LLM responses and does not re-fire side-effecting tools.
+- Event payload validation at the verification boundary: a payload that does not match its event type returns 409.
+- Free-tier deploy, in-process worker and devcontainer (S17).
+- ADR 0005 and a `THREAT_MODEL.md` section on what the event-log hash chain does and does not detect. The chain is unkeyed and unanchored.
+
+### Changed
+
+- The event hash has a single definition in `packages/contracts` (`compute_event_hash`, `GENESIS_HASH`), used by both the API and the worker.
+- `StopReason` is defined in `contracts`; it is still importable from `worker.llm`.
+
+### Fixed
+
+- A tool raising an exception with an empty message now emits `tool.error` instead of crashing the run loop.
+- Replay returns 409 instead of failing unhandled on malformed events, including a missing or invalid `ts`, invalid payload values and payloads nested too deeply to decode.

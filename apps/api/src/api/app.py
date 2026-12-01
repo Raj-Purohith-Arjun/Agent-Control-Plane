@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from contracts import HealthzResponse, RunConfig, RunState
+from contracts import HaltReason, HealthzResponse, RunConfig, RunState
 from fastapi import (
     Body,
     Depends,
@@ -200,7 +200,12 @@ async def cancel_run(
             status_code=status.HTTP_409_CONFLICT,
             detail="concurrent modification",
         ) from exc
-    await events.append_event(tenant.tenant_id, state.run_id, "run.cancelled")
+    await events.append_event(
+        tenant.tenant_id,
+        state.run_id,
+        "run.cancelled",
+        {"halt_reason": HaltReason.CANCELLED.value},
+    )
     return state
 
 
