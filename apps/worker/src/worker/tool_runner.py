@@ -98,6 +98,20 @@ async def execute_tool(
     return result
 
 
+def llm_response_payload(step: int, resp: LLMResponse) -> dict[str, JsonValue]:
+    """Build deterministic replay payload for an llm.response event."""
+    return {
+        "step": step,
+        "model": resp.model,
+        "text": resp.text,
+        "stop_reason": resp.stop_reason.value,
+        "tokens": resp.usage.total_tokens,
+        "input_tokens": resp.usage.input_tokens,
+        "output_tokens": resp.usage.output_tokens,
+        "tool_calls": [c.model_dump(mode="json") for c in resp.tool_calls],
+    }
+
+
 async def run_tool_with_telemetry(
     redis: Redis,
     tools: Mapping[str, Tool[Any, Any]],
@@ -110,8 +124,18 @@ async def run_tool_with_telemetry(
     call: ToolCall,
 ) -> ToolResult:
     """Emit tool.call, execute with OTel tool span + metrics, and emit result/error."""
+    tool = tools.get(call.name)
+    side_effecting = bool(tool.side_effecting) if tool is not None else False
     await events.append_event(
-        tenant_id, run_id, "tool.call", {"call_id": call.id, "name": call.name}
+        tenant_id,
+        run_id,
+        "tool.call",
+        {
+            "call_id": call.id,
+            "name": call.name,
+            "arguments": dict(call.arguments),
+            "side_effecting": side_effecting,
+        },
     )
     with telemetry.tool_span(
         tenant_id=tenant_id, run_id=run_id, tool_name=call.name, call_id=call.id
@@ -127,7 +151,14 @@ async def run_tool_with_telemetry(
         tenant_id,
         run_id,
         "tool.result" if result.ok else "tool.error",
-        {"call_id": call.id, "ok": result.ok},
+        {
+            "call_id": call.id,
+            "name": call.name,
+            "ok": result.ok,
+            "side_effecting": side_effecting,
+            "output": result.output,
+            "error": result.error,
+        },
     )
     return result
 
