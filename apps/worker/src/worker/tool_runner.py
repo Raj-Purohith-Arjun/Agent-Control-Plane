@@ -5,7 +5,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from contracts import Tool, ToolCall, ToolResult, keys
+from contracts import Tool, ToolCall, ToolResult, canonical_json, keys
 from contracts._types import utc_now
 from pydantic import JsonValue, ValidationError
 from redis.asyncio import Redis
@@ -40,7 +40,7 @@ async def record_token_quota(redis: Redis, tenant_id: str, tokens: int) -> None:
 
 def canonical_call_signature(call: ToolCall) -> str:
     """Return a deterministic string signature for loop detection."""
-    args_json = json.dumps(call.arguments, sort_keys=True, separators=(",", ":"))
+    args_json = canonical_json(call.arguments)
     return f"{call.name}:{args_json}"
 
 
@@ -48,10 +48,8 @@ def idempotency_digest(
     run_id: str, step: int, tool_name: str, args: dict[str, JsonValue]
 ) -> str:
     """Hash (run_id, step, tool_name, canonical_args) into a 64-char sha256 hex."""
-    canonical = json.dumps(
-        {"run_id": run_id, "step": step, "tool": tool_name, "args": args},
-        sort_keys=True,
-        separators=(",", ":"),
+    canonical = canonical_json(
+        {"run_id": run_id, "step": step, "tool": tool_name, "args": args}
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

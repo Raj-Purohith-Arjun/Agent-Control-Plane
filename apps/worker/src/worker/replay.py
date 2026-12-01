@@ -14,6 +14,7 @@ from contracts import (
     RunStatus,
     Tool,
     ToolCall,
+    canonical_json,
     keys,
 )
 from contracts._types import ContractModel
@@ -32,7 +33,6 @@ from worker.llm import (
 from worker.loop import AgentRunner
 from worker.replay_verify import (
     ReplayIntegrityError,
-    _canonical_json,
     verify_stream_integrity,
 )
 from worker.tools import default_tools
@@ -127,7 +127,7 @@ class _OpLogTracker:
         if self._idx >= len(self._entries):
             raise ReplayMismatchError(f"unexpected side-effecting tool call: {name}")
         rec_name, rec_args, rec_result = self._entries[self._idx]
-        if rec_name != name or _canonical_json(rec_args) != _canonical_json(args):
+        if rec_name != name or canonical_json(rec_args) != canonical_json(args):
             raise ReplayMismatchError(
                 f"side-effecting call mismatch: expected {rec_name}({rec_args}), "
                 f"got {name}({args})"
@@ -157,7 +157,7 @@ def _wrap_side_effecting_tool(
 
 
 def _trajectory(events: Sequence[Event]) -> list[tuple[EventType, str]]:
-    return [(e.type, _canonical_json(e.payload)) for e in events]
+    return [(e.type, canonical_json(e.payload)) for e in events]
 
 
 async def replay_run(
@@ -237,7 +237,7 @@ async def replay_run(
     ):
         raise ReplayMismatchError("replayed trajectory diverged from recorded log")
 
-    digest = hashlib.sha256(_canonical_json(rec_traj).encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(canonical_json(rec_traj).encode("utf-8")).hexdigest()
     return ReplayReport(
         matched=True,
         events_replayed=len(replayed_events),
