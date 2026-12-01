@@ -7,6 +7,7 @@ from typing import Any
 from contracts import (
     GENESIS_HASH,
     Event,
+    canonical_json,
     compute_event_hash,
     validate_event_payload,
 )
@@ -16,10 +17,6 @@ from worker.events import _row_to_event
 
 class ReplayIntegrityError(Exception):
     """Raised when the recorded event stream fails integrity or chain checks."""
-
-
-def _canonical_json(data: Any) -> str:
-    return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
 def verify_stream_integrity(
@@ -42,7 +39,7 @@ def verify_stream_integrity(
             raw_payload = str(fields.get("payload", "{}"))
             prev_hash = str(fields["prev_hash"])
             event_hash = str(fields["event_hash"])
-            canonical = _canonical_json(json.loads(raw_payload))
+            canonical = canonical_json(json.loads(raw_payload))
         except (KeyError, ValueError, TypeError, RecursionError) as exc:
             raise ReplayIntegrityError(
                 f"malformed event at seq {expected_seq}"
