@@ -2,10 +2,16 @@ import ast
 from pathlib import Path
 
 import pytest
-from contracts import GENESIS_HASH, compute_event_hash
+from contracts import GENESIS_HASH, canonical_json, compute_event_hash
 
 ROOT = Path(__file__).resolve().parents[3]
 OWNER = ROOT / "packages" / "contracts" / "src" / "contracts" / "event_hash.py"
+CANONICAL_JSON_ALLOWLIST: dict[Path, str] = {
+    # Pretty-prints JSON Schema files with indent=2, not compact canonical JSON.
+    ROOT / "packages" / "contracts" / "src" / "contracts" / "export_schemas.py": (
+        "pretty-prints JSON Schema files"
+    ),
+}
 
 
 def _violations(source: str) -> list[str]:
@@ -59,3 +65,74 @@ def test_only_contracts_defines_the_event_hash() -> None:
 )
 def test_guard_flags_a_second_definition(source: str) -> None:
     assert _violations(source)
+
+
+def _canonical_json_violations(source: str) -> list[str]:
+    """Find duplicate canonical_json definitions or sorted json.dumps calls."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            if "canonical_json" in node.name:
+                found.append(f"defines {node.name}")
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "dumps"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "json"
+            and any(
+                kw.arg == "sort_keys"
+                and isinstance(kw.value, ast.Constant)
+                and kw.value.value is True
+                for kw in node.keywords
+            )
+        ):
+            found.append("calls json.dumps with sort_keys=True")
+    return found
+
+
+def test_wire_format_golden_value() -> None:
+    # These literals pin the on-disk event-hash format: changing them
+    # invalidates every event hash already stored in Redis and must be
+    # treated as a breaking change.
+    payload = {"z": 1, "a": {"y": True, "x": "ok"}}
+    canonical = '{"a":{"x":"ok","y":true},"z":1}'
+    assert canonical_json(payload) == canonical
+    assert (
+        compute_event_hash(
+            seq=1,
+            event_type="run.started",
+            canonical_payload=canonical,
+            prev_hash=GENESIS_HASH,
+        )
+        == "5b52aa8816c0e8b3219cee0be9a230d667d1775742df4209422c945ae7b496d5"
+    )
+
+
+def test_only_contracts_serializes_canonical_json() -> None:
+    sources = [
+        path
+        for pattern in ("apps/*/src/**/*.py", "packages/*/src/**/*.py", "scripts/*.py")
+        for path in ROOT.glob(pattern)
+    ]
+    assert OWNER in sources
+    excluded = {OWNER, *CANONICAL_JSON_ALLOWLIST}
+    offenders = {
+        str(path.relative_to(ROOT)): found
+        for path in sources
+        if path not in excluded
+        and (found := _canonical_json_violations(path.read_text(encoding="utf-8")))
+    }
+    assert offenders == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def canonical_json(data): ...",
+        "json.dumps(payload, sort_keys=True)",
+        'json.dumps(payload, sort_keys=True, separators=(",", ":"))',
+    ],
+)
+def test_canonical_guard_flags_duplicates(source: str) -> None:
+    assert _canonical_json_violations(source)

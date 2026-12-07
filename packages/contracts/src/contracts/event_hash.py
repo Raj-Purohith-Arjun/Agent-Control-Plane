@@ -1,8 +1,15 @@
 """The single definition of the event-log hash chain (unkeyed; see ADR 0005)."""
 
 import hashlib
+import json
+from typing import Any
 
 GENESIS_HASH = "0" * 64
+
+
+def canonical_json(data: Any) -> str:
+    """Serialize data deterministically with sorted keys and compact separators."""
+    return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
 def compute_event_hash(

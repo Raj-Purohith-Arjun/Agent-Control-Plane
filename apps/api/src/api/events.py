@@ -4,7 +4,14 @@ import json
 from collections.abc import AsyncIterator, Mapping
 from typing import Any, cast
 
-from contracts import GENESIS_HASH, Event, EventType, compute_event_hash, keys
+from contracts import (
+    GENESIS_HASH,
+    Event,
+    EventType,
+    canonical_json,
+    compute_event_hash,
+    keys,
+)
 from contracts._types import ContractModel, utc_now
 from pydantic import JsonValue
 from redis.asyncio import Redis
@@ -81,7 +88,7 @@ class EventStore:
     ) -> Event:
         ts = utc_now()
         body = {} if payload is None else payload
-        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"))
+        canonical = canonical_json(body)
         stream_key = keys.run_events_key(tenant_id, run_id)
 
         for _ in range(5):
