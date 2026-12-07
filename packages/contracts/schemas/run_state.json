@@ -83,6 +83,18 @@
       ],
       "default": null
     },
+    "prompt": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Prompt"
+    },
     "run_id": {
       "pattern": "^[A-Za-z0-9_-]{1,64}$",
       "title": "Run Id",

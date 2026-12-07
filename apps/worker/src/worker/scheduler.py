@@ -92,17 +92,25 @@ class RoundRobinScheduler:
                 return tenant_id, str(fields["run_id"])
         return None
 
+    async def _resolve_prompt(self, tenant_id: str, run_id: str) -> str:
+        raw_state = await self.redis.hget(keys.run_key(tenant_id, run_id), "state")  # type: ignore[misc]
+        if raw_state is None:
+            return self.default_prompt
+        persisted = RunState.model_validate_json(raw_state)
+        return persisted.prompt if persisted.prompt is not None else self.default_prompt
+
     async def run_once(self) -> tuple[str, RunState] | None:
         """Claim and execute a single queued run, returning (tenant_id, state)."""
         claimed = await self.claim_next()
         if claimed is None:
             return None
         tenant_id, run_id = claimed
+        prompt = await self._resolve_prompt(tenant_id, run_id)
         state = await self.runner.run(
             tenant_id,
             run_id,
             worker_id=self.worker_id,
-            prompt=self.default_prompt,
+            prompt=prompt,
             lease_ttl_ms=self.lease_ttl_ms,
         )
         return tenant_id, state

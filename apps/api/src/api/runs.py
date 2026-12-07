@@ -73,6 +73,7 @@ class RunStore:
         tenant_id: str,
         config: RunConfig,
         idempotency_header: str | None = None,
+        prompt: str | None = None,
     ) -> tuple[RunState, bool]:
         run_id = f"run_{uuid4().hex[:24]}"
         has_idem = "1" if idempotency_header is not None else ""
@@ -87,6 +88,7 @@ class RunStore:
         state = RunState(
             run_id=run_id,
             tenant_id=tenant_id,
+            prompt=prompt,
             status=RunStatus.QUEUED,
             version=0,
             config=config,
