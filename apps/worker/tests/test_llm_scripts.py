@@ -43,3 +43,28 @@ def test_unknown_script_is_a_clear_config_error() -> None:
 def test_duplicate_registration_is_rejected() -> None:
     with pytest.raises(ValueError, match="answer_directly"):
         register_script("answer_directly")(list)
+
+
+def test_script_names_includes_answer_directly_and_tool_use_demo() -> None:
+    names = script_names()
+    assert "answer_directly" in names
+    assert "tool_use_demo" in names
+
+
+def test_tool_use_demo_sequence() -> None:
+    responses = get_script("tool_use_demo")
+    assert len(responses) == 3
+
+    first, second, third = responses
+    assert first.stop_reason is StopReason.TOOL_USE
+    assert [c.name for c in first.tool_calls] == ["calculator", "calculator"]
+    assert first.tool_calls[0].arguments == {"expression": "6 * 7"}
+    assert first.tool_calls[1].arguments == {"expression": "1 / 0"}
+
+    assert second.stop_reason is StopReason.TOOL_USE
+    assert [c.name for c in second.tool_calls] == ["write_file"]
+    assert second.tool_calls[0].arguments["path"] == "answer.txt"
+
+    assert third.stop_reason is StopReason.END_TURN
+    assert third.text
+    assert third.tool_calls == []

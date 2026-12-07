@@ -15,6 +15,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
+from pydantic import Field
 from worker.replay import (
     ReplayIntegrityError,
     ReplayMismatchError,
@@ -32,6 +33,12 @@ from api.runs import RunListPage, RunNotFoundError, RunStore, StaleVersionError
 router = APIRouter(prefix="/v1/runs")
 
 
+class CreateRunRequest(RunConfig):
+    """Run creation payload extending RunConfig with an optional prompt."""
+
+    prompt: str | None = Field(default=None, min_length=1)
+
+
 @router.post("", response_model=RunState, status_code=status.HTTP_201_CREATED)
 async def create_run(
     response: Response,
@@ -39,7 +46,7 @@ async def create_run(
     store: Annotated[RunStore, Depends(get_run_store)],
     events: Annotated[EventStore, Depends(get_event_store)],
     quotas: Annotated[QuotaEnforcer, Depends(get_quota_enforcer)],
-    config: Annotated[RunConfig | None, Body()] = None,
+    body: Annotated[CreateRunRequest | None, Body()] = None,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RunState:
     if idempotency_key is not None:
@@ -57,10 +64,16 @@ async def create_run(
             headers={"Retry-After": str(exc.retry_after)},
         ) from exc
 
+    config = (
+        RunConfig(**body.model_dump(exclude={"prompt"}))
+        if body is not None
+        else RunConfig()
+    )
     state, created = await store.create_run(
         tenant.tenant_id,
-        config if config is not None else RunConfig(),
+        config,
         idempotency_header=idempotency_key,
+        prompt=body.prompt if body is not None else None,
     )
     if created:
         await events.append_event(tenant.tenant_id, state.run_id, "run.queued")

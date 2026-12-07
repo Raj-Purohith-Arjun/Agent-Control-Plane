@@ -57,6 +57,7 @@ export interface RunConfig {
 }
 
 export type CreatedAt = string;
+export type Prompt = string | null;
 export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "halted" | "cancelled";
 export type Step = number;
 export type TokensUsed = number;
@@ -67,6 +68,7 @@ export interface RunState {
   config?: RunConfig;
   created_at?: CreatedAt;
   halt_reason?: HaltReason | null;
+  prompt?: Prompt;
   run_id: RunId;
   status?: RunStatus;
   step?: Step;
