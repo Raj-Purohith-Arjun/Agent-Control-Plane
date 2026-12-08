@@ -9,7 +9,7 @@ from opentelemetry.trace import Span
 from redis.asyncio import Redis
 
 from worker.checkpoint import CheckpointData, CheckpointStore
-from worker.events import WorkerEventStore
+from worker.events import EventStreamClosedError, WorkerEventStore
 from worker.lease import Lease, LeaseManager
 from worker.llm import ChatMessage, LLMClient, LLMError, ToolSpec
 from worker.telemetry import RunTelemetry, mark_span_error
@@ -92,12 +92,13 @@ class AgentRunner:
         return halted
 
     async def _emit_cancelled(self, state: RunState) -> RunState:
-        await self.events.append_event(
-            state.tenant_id,
-            state.run_id,
-            "run.cancelled",
-            {"halt_reason": HaltReason.CANCELLED.value},
-        )
+        try:
+            payload: dict[str, Any] = {"halt_reason": HaltReason.CANCELLED.value}
+            await self.events.append_event(
+                state.tenant_id, state.run_id, "run.cancelled", payload
+            )
+        except EventStreamClosedError:
+            pass
         return state
 
     async def run(
