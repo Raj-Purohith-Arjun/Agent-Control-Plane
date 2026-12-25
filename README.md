@@ -82,12 +82,19 @@ has its own test.
 **Safe concurrency.** Workers claim runs under a lease with a monotonic fencing token, and
 every state write is a compare-and-set on the run's version. If another worker has since
 claimed the run, a stalled worker that wakes up late cannot overwrite its run state or
-checkpoints. The event log is not fenced, so a late worker can still append events. Stalled
-runs are not re-queued automatically: something has to ask a worker to run them again.
+checkpoints. The event log is not fenced, so a late worker can still append events.
+
+**Automatic takeover.** A worker renews its lease while it works. If it dies, the lease expires
+within 30 seconds, an idle worker puts the run back on its tenant's queue, and one worker
+resumes it from the last checkpoint. That needs another worker, or a restarted one. A run is
+taken over at most three times, then fails with `error`. A side-effecting tool is marked as
+started before it runs, and a resumed step reuses the model's recorded answer, so a takeover
+does not repeat a side effect. If a worker dies after starting one and before recording the
+outcome, nobody can tell whether it happened, so the run fails rather than risk doing it twice.
 
 **Replay without re-firing side effects.** Runs are reconstructed from their event log
 against recorded responses. Side-effecting tools return their recorded result during
-a replay instead of running again. In live runs their successful results are cached for 24
+a replay instead of running again. In live runs their results, including failures, are cached for 24
 hours under a SHA-256 of the run id, step, tool name and canonical JSON arguments, so a
 retried step does not repeat them. The model chooses the tool and arguments, so a retry that
 asks for something different gets a different key. The model's call id is not part of it.
@@ -122,6 +129,11 @@ records why that trade is acceptable while Redis sits inside the trust boundary,
 Replay re-executes against an in-memory Redis implementation (`fakeredis`) rather than Redis
 itself, so a divergence in Lua semantics between the two would go unnoticed. Unverified, and
 tracked.
+
+A run that was taken over in the middle of a step has that step's start in its event log twice,
+so replaying it returns 409. `write_file` writes to the worker's own disk
+(`WORKER_WORKSPACE`), so files written before a takeover stay on the old worker unless the
+workers share that directory.
 
 State lives in a single Redis 8 instance. That is a deliberate trade for operational
 simplicity over durability guarantees a workflow engine would give you —
