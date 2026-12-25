@@ -6,7 +6,7 @@ from worker.llm.errors import LLMConfigError, MissingAPIKeyError
 from worker.llm.gemini_client import DEFAULT_GEMINI_MODEL, GeminiProvider
 from worker.llm.openai_client import OpenAILLM
 from worker.llm.protocol import LLMClient
-from worker.llm.scripted import ScriptedLLM
+from worker.llm.scripted import PerRunScriptedLLM
 from worker.llm.scripts import DEFAULT_SCRIPT, get_script
 
 PROVIDERS = ("scripted", "fake", "anthropic", "openai", "ollama", "gemini")
@@ -36,7 +36,7 @@ def get_llm_client(env: Mapping[str, str] | None = None) -> LLMClient:
             f"LLM_PROVIDER must be one of {', '.join(PROVIDERS)} (got {provider!r})"
         )
     if provider in ("scripted", "fake"):
-        return ScriptedLLM(get_script(_get(env, "LLM_SCRIPT") or DEFAULT_SCRIPT))
+        return PerRunScriptedLLM(get_script(_get(env, "LLM_SCRIPT") or DEFAULT_SCRIPT))
     if provider == "gemini":
         key = _require_key(env, "GEMINI_API_KEY", provider)
         return GeminiProvider.from_config(
