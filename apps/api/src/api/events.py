@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from contracts import (
     GENESIS_HASH,
+    TERMINAL_EVENT_TYPES,
     Event,
     EventType,
     canonical_json,
@@ -15,15 +16,22 @@ from contracts import (
 from contracts._types import ContractModel, utc_now
 from pydantic import JsonValue
 from redis.asyncio import Redis
-
-TERMINAL_EVENT_TYPES: frozenset[str] = frozenset(
-    {"run.halted", "run.completed", "run.failed", "run.cancelled"}
-)
+from worker.events import EventStreamClosedError
 
 _APPEND_EVENT_SCRIPT = """
 local last = redis.call('XREVRANGE', KEYS[1], '+', '-', 'COUNT', 1)
 local next_seq = 1
 if #last > 0 then
+    local fields = last[1][2]
+    for i = 1, #fields, 2 do
+        if fields[i] == 'type' then
+            local t = fields[i + 1]
+            if t == 'run.halted' or t == 'run.completed' or t == 'run.failed' or t == 'run.cancelled' then
+                return -1
+            end
+            break
+        end
+    end
     local last_id = last[1][1]
     local dash = string.find(last_id, '-', 1, true)
     local major = dash and tonumber(string.sub(last_id, 1, dash - 1)) or tonumber(last_id)
@@ -118,6 +126,10 @@ class EventStore:
                     event_hash,
                 ),
             )
+            if seq == -1:
+                raise EventStreamClosedError(
+                    f"event stream {stream_key} is already closed"
+                )
             if seq > 0:
                 return Event(
                     seq=int(seq),

@@ -18,6 +18,8 @@
 
 ### Fixed
 
+- A run gets exactly one final event, and nothing is logged after it. Cancelling a run that already finished returns 409 and changes nothing; cancelling twice returns the cancelled run.
+- A cancel during a model call, or while a stalled run is being recovered, no longer stops the worker. If the API dies after saving a cancel, a worker adds the missing event once the run has been claimed.
 - Workers renew their lease while a step is running, not only between steps, and each worker process has its own ID.
 - A worker that loses a run, to another worker or to a cancel, moves on to the next run instead of exiting.
 - With the scripted provider, every run gets the whole script. A worker used to share one script across all its runs, so every run after the first failed with `error`.

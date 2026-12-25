@@ -44,3 +44,7 @@ EventType = Literal[
     "run.failed",
     "run.cancelled",
 ]
+
+TERMINAL_EVENT_TYPES: frozenset[EventType] = frozenset(
+    {"run.halted", "run.completed", "run.failed", "run.cancelled"}
+)

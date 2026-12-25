@@ -7,7 +7,13 @@ from typing import cast
 from contracts import HaltReason, RunStatus, keys
 from redis.asyncio import Redis
 
-from worker.lease import LeaseManager, RunNotFoundError
+from worker.events import EventStreamClosedError
+from worker.lease import (
+    LeaseManager,
+    RunNotFoundError,
+    StaleFenceError,
+    StaleVersionError,
+)
 from worker.lifecycle import RunLifecycle, is_terminal
 from worker.tool_runner import log_event
 
@@ -127,6 +133,14 @@ class StalledRunRecovery:
                     lease, state, HaltReason.ERROR, status=RunStatus.FAILED
                 )
             await self._forget(tenant_id, run_id)
+        except (EventStreamClosedError, StaleFenceError, StaleVersionError) as exc:
+            # A cancel got there first. The next sweep sees the run's final state.
+            log_event(
+                "run.recovery_skipped",
+                run_id=run_id,
+                tenant_id=tenant_id,
+                reason=type(exc).__name__,
+            )
         finally:
             await self.leases.release_lease(lease)
 

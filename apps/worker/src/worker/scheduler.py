@@ -10,6 +10,7 @@ from contracts import RunState, keys
 from contracts._types import utc_now
 from redis.asyncio import Redis
 
+from worker.events import EventStreamClosedError
 from worker.lease import (
     LeaseLostError,
     RunAlreadyLeasedError,
@@ -41,6 +42,7 @@ return 1
 
 # Another worker, or a cancel, got to the run first. It is no longer ours to run.
 _LOST_RUN_ERRORS = (
+    EventStreamClosedError,
     LeaseLostError,
     RunAlreadyLeasedError,
     StaleFenceError,

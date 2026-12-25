@@ -1,11 +1,12 @@
 """State transitions shared by the agent loop and stalled-run recovery."""
 
+from contextlib import suppress
 from typing import Any
 
 from contracts import EventType, HaltReason, RunState, RunStatus
 from opentelemetry.trace import Span
 
-from worker.events import WorkerEventStore
+from worker.events import EventStreamClosedError, WorkerEventStore
 from worker.lease import Lease, LeaseManager
 from worker.telemetry import mark_span_error
 from worker.tool_runner import log_event
@@ -40,11 +41,12 @@ class RunLifecycle:
         log_event(event, run_id=state.run_id, tenant_id=state.tenant_id, **payload)
 
     async def close_log(self, state: RunState) -> None:
-        """Add the terminal event if a worker died after writing the final state."""
-        if state.status is RunStatus.CANCELLED:
-            return  # The API writes both the state and the event when it cancels.
-        events = await self.events.list_events(state.tenant_id, state.run_id)
-        if not events or events[-1].type not in _TERMINAL_EVENTS.values():
+        """Add the final event to a finished run, unless its log already has one.
+
+        The process that finished the run may have died before logging it, or may be
+        logging it right now. The log takes only one final event, so either can win.
+        """
+        with suppress(EventStreamClosedError):
             await self.emit_terminal(state)
 
     async def advance(

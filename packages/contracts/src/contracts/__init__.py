@@ -1,4 +1,10 @@
-from contracts.enums import EventType, HaltReason, RunStatus, StopReason
+from contracts.enums import (
+    TERMINAL_EVENT_TYPES,
+    EventType,
+    HaltReason,
+    RunStatus,
+    StopReason,
+)
 from contracts.event_hash import GENESIS_HASH, canonical_json, compute_event_hash
 from contracts.events import Event
 from contracts.health import HealthzResponse
@@ -9,6 +15,7 @@ from contracts.tools import Tool, ToolCall, ToolResult
 
 __all__ = [
     "GENESIS_HASH",
+    "TERMINAL_EVENT_TYPES",
     "Event",
     "EventType",
     "HaltReason",

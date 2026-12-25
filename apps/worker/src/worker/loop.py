@@ -59,7 +59,7 @@ class AgentRunner:
         )
 
     async def _emit_cancelled(self, state: RunState) -> RunState:
-        await self.lifecycle.emit_terminal(state)
+        await self.lifecycle.close_log(state)
         return state
 
     async def run(

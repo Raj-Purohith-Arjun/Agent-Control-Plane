@@ -1,6 +1,7 @@
 """Run lifecycle, event streaming, and replay router."""
 
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from typing import Annotated
 
 from contracts import HaltReason, RunConfig, RunState
@@ -16,6 +17,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from pydantic import Field
+from worker.events import EventStreamClosedError
 from worker.replay import (
     ReplayIntegrityError,
     ReplayMismatchError,
@@ -28,7 +30,13 @@ from api.deps import get_event_store, get_quota_enforcer, get_run_store
 from api.events import EventPage, EventStore, format_sse
 from api.in_process_worker import notify_run_queued
 from api.quotas import QuotaEnforcer, QuotaExceededError
-from api.runs import RunListPage, RunNotFoundError, RunStore, StaleVersionError
+from api.runs import (
+    RunListPage,
+    RunNotFoundError,
+    RunStore,
+    RunTerminalError,
+    StaleVersionError,
+)
 
 router = APIRouter(prefix="/v1/runs")
 
@@ -123,23 +131,28 @@ async def cancel_run(
     events: Annotated[EventStore, Depends(get_event_store)],
 ) -> RunState:
     try:
-        state = await store.cancel_run(tenant.tenant_id, run_id)
+        state, changed = await store.cancel_run_with_status(tenant.tenant_id, run_id)
     except RunNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="run not found",
         ) from exc
-    except StaleVersionError as exc:
+    except (StaleVersionError, RunTerminalError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="concurrent modification",
+            detail=str(exc)
+            if isinstance(exc, RunTerminalError)
+            else "concurrent modification",
         ) from exc
-    await events.append_event(
-        tenant.tenant_id,
-        state.run_id,
-        "run.cancelled",
-        {"halt_reason": HaltReason.CANCELLED.value},
-    )
+    if changed:
+        # A worker that saw the cancelled state may have logged it already.
+        with suppress(EventStreamClosedError):
+            await events.append_event(
+                tenant.tenant_id,
+                state.run_id,
+                "run.cancelled",
+                {"halt_reason": HaltReason.CANCELLED.value},
+            )
     return state
 
 

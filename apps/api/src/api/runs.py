@@ -50,6 +50,15 @@ class StaleVersionError(Exception):
     """Raised when a CAS write loses a race against a newer version."""
 
 
+class RunTerminalError(Exception):
+    """Raised when attempting to cancel a run already in a terminal non-cancelled state."""
+
+
+_TERMINAL_STATUSES = frozenset(
+    {RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.HALTED}
+)
+
+
 class RunListPage(ContractModel):
     items: list[RunState]
     next_cursor: str | None = None
@@ -173,7 +182,11 @@ class RunStore:
                 f"expected version {expected_version}, found {current.version}"
             )
 
-        updated = updater(current).model_copy(
+        raw_updated = updater(current)
+        if raw_updated is current:
+            return current
+
+        updated = raw_updated.model_copy(
             update={"version": expected_version + 1, "updated_at": utc_now()}
         )
         next_state = RunState.model_validate(updated.model_dump())
@@ -195,24 +208,48 @@ class RunStore:
             raise StaleVersionError(f"concurrent modification on run {run_id}")
         return next_state
 
+    async def cancel_run_with_status(
+        self,
+        tenant_id: str,
+        run_id: str,
+        expected_version: int | None = None,
+    ) -> tuple[RunState, bool]:
+        if expected_version is None:
+            current = await self.get_run(tenant_id, run_id)
+            expected_version = current.version
+
+        changed = False
+
+        def _cancel_updater(s: RunState) -> RunState:
+            nonlocal changed
+            if s.status is RunStatus.CANCELLED:
+                changed = False
+                return s
+            if s.status in _TERMINAL_STATUSES:
+                raise RunTerminalError(f"run {s.run_id} is already {s.status.value}")
+            changed = True
+            return s.model_copy(
+                update={
+                    "status": RunStatus.CANCELLED,
+                    "halt_reason": HaltReason.CANCELLED,
+                }
+            )
+
+        state = await self.update_run_cas(
+            tenant_id,
+            run_id,
+            expected_version=expected_version,
+            updater=_cancel_updater,
+        )
+        return state, changed
+
     async def cancel_run(
         self,
         tenant_id: str,
         run_id: str,
         expected_version: int | None = None,
     ) -> RunState:
-        if expected_version is None:
-            current = await self.get_run(tenant_id, run_id)
-            expected_version = current.version
-
-        return await self.update_run_cas(
-            tenant_id,
-            run_id,
-            expected_version=expected_version,
-            updater=lambda s: s.model_copy(
-                update={
-                    "status": RunStatus.CANCELLED,
-                    "halt_reason": HaltReason.CANCELLED,
-                }
-            ),
+        state, _ = await self.cancel_run_with_status(
+            tenant_id, run_id, expected_version=expected_version
         )
+        return state

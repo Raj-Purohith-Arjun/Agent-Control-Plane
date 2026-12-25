@@ -20,6 +20,16 @@ _APPEND_EVENT_SCRIPT = """
 local last = redis.call('XREVRANGE', KEYS[1], '+', '-', 'COUNT', 1)
 local next_seq = 1
 if #last > 0 then
+    local fields = last[1][2]
+    for i = 1, #fields, 2 do
+        if fields[i] == 'type' then
+            local t = fields[i + 1]
+            if t == 'run.halted' or t == 'run.completed' or t == 'run.failed' or t == 'run.cancelled' then
+                return -1
+            end
+            break
+        end
+    end
     local last_id = last[1][1]
     local dash = string.find(last_id, '-', 1, true)
     local major = dash and tonumber(string.sub(last_id, 1, dash - 1)) or tonumber(last_id)
@@ -42,6 +52,10 @@ redis.call(
 )
 return next_seq
 """
+
+
+class EventStreamClosedError(Exception):
+    """Raised when appending to a stream whose last event is terminal."""
 
 
 def _row_to_event(tenant_id: str, run_id: str, fields: Mapping[Any, Any]) -> Event:
@@ -104,6 +118,10 @@ class WorkerEventStore:
                     event_hash,
                 ),
             )
+            if seq == -1:
+                raise EventStreamClosedError(
+                    f"event stream {stream_key} is already closed"
+                )
             if seq > 0:
                 return Event(
                     seq=int(seq),
