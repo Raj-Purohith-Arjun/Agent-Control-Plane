@@ -36,6 +36,8 @@ def test_public_key_functions_cover_expected_keyspace() -> None:
         "run_events_key",
         "tenant_queue_key",
         "tenant_queue_scan_pattern",
+        "tenant_inflight_key",
+        "tenant_inflight_scan_pattern",
         "tenant_runs_key",
         "lease_key",
         "fence_key",
@@ -61,6 +63,7 @@ def test_every_public_key_function_prefixes_with_tenant_id(tenant_id: str) -> No
 
 def test_tenant_queue_scan_pattern() -> None:
     assert keys.tenant_queue_scan_pattern() == "t:*:queue"
+    assert keys.tenant_inflight_scan_pattern() == "t:*:inflight"
 
 
 def test_key_formats_match_contract() -> None:
@@ -68,6 +71,7 @@ def test_key_formats_match_contract() -> None:
     assert keys.run_events_key("acme", "run_1") == "t:acme:run:run_1:events"
     assert keys.tenant_queue_key("acme") == "t:acme:queue"
     assert keys.tenant_runs_key("acme") == "t:acme:runs"
+    assert keys.tenant_inflight_key("acme") == "t:acme:inflight"
     assert keys.lease_key("acme", "run_1") == "t:acme:lease:run_1"
     assert keys.fence_key("acme", "run_1") == "t:acme:fence:run_1"
     assert keys.checkpoint_key("acme", "run_1") == "t:acme:checkpoint:run_1"

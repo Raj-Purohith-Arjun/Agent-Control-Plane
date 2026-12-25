@@ -1,12 +1,15 @@
 """Distributed run leases and Chubby-style monotonic fencing tokens."""
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import cast
 
 from contracts import RunState, keys
 from contracts._types import ContractModel, SafeId, utc_now
 from pydantic import PositiveInt, TypeAdapter, ValidationError
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 _SAFE_ID = TypeAdapter(SafeId)
 
@@ -59,6 +62,14 @@ class StaleFenceError(Exception):
 
 class StaleVersionError(Exception):
     """Raised when a state write's expected version does not match Redis."""
+
+
+class LeaseLostError(Exception):
+    """Raised when a worker finds that its lease on a run has expired."""
+
+
+class RunAlreadyLeasedError(RuntimeError):
+    """Raised when another worker holds the run's lease."""
 
 
 class Lease(ContractModel):
@@ -124,6 +135,26 @@ class LeaseManager:
             ),
         )
         return bool(renewed)
+
+    @asynccontextmanager
+    async def keep_alive(self, lease: Lease) -> AsyncIterator[None]:
+        """Renew the lease in the background, so slow steps do not look stalled."""
+
+        async def beat() -> None:
+            renewed = True
+            while renewed:
+                await asyncio.sleep(lease.ttl_ms / 3000)
+                try:
+                    renewed = await self.renew_lease(lease)
+                except RedisError:
+                    continue  # If Redis stays away, the lease expires on its own.
+
+        task = asyncio.create_task(beat())
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def release_lease(self, lease: Lease) -> bool:
         released = cast(

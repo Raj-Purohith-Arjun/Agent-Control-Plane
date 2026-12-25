@@ -35,6 +35,16 @@ def tenant_queue_scan_pattern() -> str:
     return "t:*:queue"
 
 
+def tenant_inflight_key(tenant_id: str) -> str:
+    """Return the Redis sorted-set key for a tenant's claimed, unfinished runs."""
+    return f"t:{_safe(tenant_id)}:inflight"
+
+
+def tenant_inflight_scan_pattern() -> str:
+    """Return the Redis SCAN pattern matching all per-tenant in-flight sets."""
+    return "t:*:inflight"
+
+
 def tenant_runs_key(tenant_id: str) -> str:
     """Return the Redis sorted-set key indexing a tenant's runs."""
     return f"t:{_safe(tenant_id)}:runs"

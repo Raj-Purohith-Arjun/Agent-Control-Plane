@@ -397,12 +397,12 @@ async def test_crash_before_checkpoint_save_does_not_repeat_side_effect(
     assert side_effects == ["charge_once"]
     await fake_redis.delete(keys.lease_key("acme", "run_1"))
 
-    # Worker 2 replays step 1 (since checkpoint never saved), hits idempotency cache
+    # Worker 2 redoes step 1 (its checkpoint was never saved) from the recorded model
+    # answer, without asking the model again, and hits the idempotency record.
     runner2 = AgentRunner(
         fake_redis,  # type: ignore[arg-type]
         llm=ScriptedLLM(
             [
-                step1_resp,
                 LLMResponse(
                     text="Completed after step-1 replay.",
                     stop_reason=StopReason.END_TURN,

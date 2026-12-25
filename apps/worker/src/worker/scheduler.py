@@ -1,13 +1,24 @@
 """Fair per-tenant round-robin scheduler and worker token quota accounting."""
 
+import time
 from bisect import bisect_right
+from collections.abc import Callable
 from datetime import datetime
+from typing import cast
 
 from contracts import RunState, keys
 from contracts._types import utc_now
 from redis.asyncio import Redis
 
+from worker.lease import (
+    LeaseLostError,
+    RunAlreadyLeasedError,
+    StaleFenceError,
+    StaleVersionError,
+)
 from worker.loop import AgentRunner
+from worker.recovery import DEFAULT_MAX_TAKEOVERS, StalledRunRecovery, scan_tenants
+from worker.tool_runner import log_event
 
 _RECORD_TOKENS_SCRIPT = """
 local total = redis.call('INCRBY', KEYS[1], tonumber(ARGV[1]))
@@ -16,6 +27,25 @@ if total == tonumber(ARGV[1]) then
 end
 return total
 """
+
+
+# Leaving the queue and becoming in-flight is one step, so a worker that dies
+# right after claiming cannot lose the run.
+_CLAIM_QUEUED_SCRIPT = """
+if redis.call('XDEL', KEYS[1], ARGV[1]) == 0 then
+    return 0
+end
+redis.call('ZADD', KEYS[2], tonumber(ARGV[3]), ARGV[2])
+return 1
+"""
+
+# Another worker, or a cancel, got to the run first. It is no longer ours to run.
+_LOST_RUN_ERRORS = (
+    LeaseLostError,
+    RunAlreadyLeasedError,
+    StaleFenceError,
+    StaleVersionError,
+)
 
 
 async def record_token_quota(
@@ -46,24 +76,32 @@ class RoundRobinScheduler:
         worker_id: str = "worker-1",
         lease_ttl_ms: int = 30000,
         default_prompt: str = "Execute run",
+        max_takeovers: int = DEFAULT_MAX_TAKEOVERS,
+        sweep_interval_s: float = 5.0,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.redis = redis
         self.runner = runner
         self.worker_id = worker_id
         self.lease_ttl_ms = lease_ttl_ms
         self.default_prompt = default_prompt
+        self.sweep_interval_s = sweep_interval_s
+        self.clock = clock
+        self.recovery = StalledRunRecovery(
+            redis,
+            runner.leases,
+            runner.lifecycle,
+            worker_id=worker_id,
+            max_takeovers=max_takeovers,
+            clock=clock,
+        )
+        self._next_sweep_at = 0.0
         self._last_tenant: str | None = None
 
     async def discover_tenants(self) -> list[str]:
         """Return sorted tenant IDs that currently have non-empty run queues."""
-        tenants: set[str] = set()
-        pattern = keys.tenant_queue_scan_pattern()
-        async for raw_key in self.redis.scan_iter(match=pattern):
-            key = str(raw_key)
-            parts = key.split(":")
-            if len(parts) == 3 and await self.redis.xlen(key) > 0:
-                tenants.add(parts[1])
-        return sorted(tenants)
+        tenants = await scan_tenants(self.redis, keys.tenant_queue_scan_pattern())
+        return [t for t in tenants if await self.redis.xlen(keys.tenant_queue_key(t))]
 
     async def claim_next(self) -> tuple[str, str] | None:
         """Claim one queued run_id using rotating round-robin across tenants."""
@@ -86,10 +124,24 @@ class RoundRobinScheduler:
             entry_id, fields = entries[0]
             if entry_id is None or not fields or "run_id" not in fields:
                 continue
-            deleted = await self.redis.xdel(qkey, str(entry_id))
-            if deleted:
+            run_id = str(fields["run_id"])
+            # Recovery ignores the run until its first lease could have expired.
+            stalled_after_ms = int(self.clock() * 1000) + self.lease_ttl_ms
+            claimed = cast(
+                int,
+                await self.redis.eval(  # type: ignore[misc]
+                    _CLAIM_QUEUED_SCRIPT,
+                    2,
+                    qkey,
+                    keys.tenant_inflight_key(tenant_id),
+                    str(entry_id),
+                    run_id,
+                    str(stalled_after_ms),
+                ),
+            )
+            if claimed:
                 self._last_tenant = tenant_id
-                return tenant_id, str(fields["run_id"])
+                return tenant_id, run_id
         return None
 
     async def _resolve_prompt(self, tenant_id: str, run_id: str) -> str:
@@ -101,19 +153,31 @@ class RoundRobinScheduler:
 
     async def run_once(self) -> tuple[str, RunState] | None:
         """Claim and execute a single queued run, returning (tenant_id, state)."""
-        claimed = await self.claim_next()
-        if claimed is None:
-            return None
-        tenant_id, run_id = claimed
-        prompt = await self._resolve_prompt(tenant_id, run_id)
-        state = await self.runner.run(
-            tenant_id,
-            run_id,
-            worker_id=self.worker_id,
-            prompt=prompt,
-            lease_ttl_ms=self.lease_ttl_ms,
-        )
-        return tenant_id, state
+        if self.clock() >= self._next_sweep_at:
+            self._next_sweep_at = self.clock() + self.sweep_interval_s
+            await self.recovery.sweep()
+        while (claimed := await self.claim_next()) is not None:
+            tenant_id, run_id = claimed
+            prompt = await self._resolve_prompt(tenant_id, run_id)
+            try:
+                state = await self.runner.run(
+                    tenant_id,
+                    run_id,
+                    worker_id=self.worker_id,
+                    prompt=prompt,
+                    lease_ttl_ms=self.lease_ttl_ms,
+                )
+            except _LOST_RUN_ERRORS as exc:
+                log_event(
+                    "run.abandoned",
+                    run_id=run_id,
+                    tenant_id=tenant_id,
+                    reason=type(exc).__name__,
+                )
+                continue
+            await self.redis.zrem(keys.tenant_inflight_key(tenant_id), run_id)
+            return tenant_id, state
+        return None
 
     async def drain(self, *, max_runs: int | None = None) -> list[tuple[str, RunState]]:
         """Drain queued runs in round-robin order until empty or max_runs."""

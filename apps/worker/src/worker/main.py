@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 from redis.asyncio import from_url
@@ -51,7 +52,9 @@ async def run() -> None:
         tools=default_tools(workspace),
         telemetry=RunTelemetry.from_env(),
     )
-    scheduler = RoundRobinScheduler(redis, runner, worker_id=settings.run_id)
+    # Leases are renewed and released by worker ID, so no two workers may share one.
+    worker_id = f"worker-{uuid4().hex[:12]}"
+    scheduler = RoundRobinScheduler(redis, runner, worker_id=worker_id)
     try:
         await redis.ping()
         log_event("worker ready", run_id=settings.run_id, tenant_id=settings.tenant_id)

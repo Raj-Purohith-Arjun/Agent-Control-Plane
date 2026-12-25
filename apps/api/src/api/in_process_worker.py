@@ -5,6 +5,7 @@ import contextlib
 import os
 from collections.abc import Callable
 from pathlib import Path
+from uuid import uuid4
 
 from contracts import keys
 from redis.asyncio import Redis, from_url
@@ -84,7 +85,7 @@ async def run_in_process_worker(
         tools=default_tools(workspace),
         telemetry=RunTelemetry.from_env(),
     )
-    scheduler = RoundRobinScheduler(redis, runner, worker_id="api-in-process")
+    scheduler = RoundRobinScheduler(redis, runner, worker_id=f"api-{uuid4().hex[:12]}")
 
     try:
         while not stop_event.is_set():
