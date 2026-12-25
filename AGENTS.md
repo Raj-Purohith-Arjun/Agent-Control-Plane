@@ -30,7 +30,7 @@ It is **not** another LLM tracing UI.
 - Every Redis key is built in `keys.py` and prefixed `t:{tenant_id}:`. No exceptions, no inline key strings.
 - Every state write is a compare-and-set on `RunState.version` and carries the worker's fence token.
 - All tool inputs/outputs are Pydantic models with `model_config = ConfigDict(extra="forbid")`.
-- Side-effecting tools take an idempotency key derived from `(run_id, step, tool, sha256(args))` — never from model output.
+- Side-effecting tools take an idempotency key that is the SHA-256 of canonical JSON `{run_id, step, tool, args}`. The model chooses the tool and args, so they are part of the key; its call id and text never are.
 - Async everywhere in Python (`redis.asyncio`, `httpx.AsyncClient`).
 - No secrets in the sandbox. Sandbox containers: `--network none`, read-only, non-root, resource-limited.
 - Cross-tenant reads return **404**, never 403 — a 403 leaks existence.

@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from contracts import Tool, ToolCall, ToolResult, canonical_json, keys
 from contracts._types import utc_now
@@ -11,6 +11,7 @@ from pydantic import JsonValue, ValidationError
 from redis.asyncio import Redis
 
 from worker.events import WorkerEventStore
+from worker.lease import StaleFenceError
 from worker.llm import ChatMessage, LLMClient, LLMError, LLMResponse, ToolSpec
 from worker.telemetry import (
     ATTR_INPUT_TOKENS,
@@ -19,6 +20,30 @@ from worker.telemetry import (
     RunTelemetry,
     mark_span_error,
 )
+
+IDEMPOTENCY_TTL_S = 86400
+_STARTED = "started"
+
+# Marks a side effect as started before it runs. A worker that has been replaced
+# cannot start one, and nobody can start the same one twice.
+_START_SIDE_EFFECT_SCRIPT = """
+local existing = redis.call('GET', KEYS[1])
+if existing then
+    return existing
+end
+if ARGV[1] ~= '' then
+    local stored_fence = tonumber(redis.call('GET', KEYS[2]) or '0')
+    if tonumber(ARGV[1]) < stored_fence then
+        return 'stale'
+    end
+end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', tonumber(ARGV[3]))
+return ''
+"""
+
+
+class SideEffectInDoubtError(Exception):
+    """Raised when a side effect was started but its outcome was never recorded."""
 
 
 def log_event(event: str, *, run_id: str, tenant_id: str, **extra: Any) -> None:
@@ -62,39 +87,61 @@ async def execute_tool(
     run_id: str,
     step: int,
     call: ToolCall,
+    fence_token: int | None = None,
 ) -> ToolResult:
-    """Validate and run a tool, caching successful side-effecting results."""
+    """Validate and run a tool, running each side effect at most once."""
     tool = tools.get(call.name)
     if tool is None:
         return ToolResult(call_id=call.id, ok=False, error=f"unknown tool: {call.name}")
+
+    try:
+        validated_args = tool.InputModel.model_validate(call.arguments)
+    except ValidationError as exc:
+        return ToolResult(call_id=call.id, ok=False, error=str(exc))
 
     idem_redis_key: str | None = None
     if tool.side_effecting:
         digest = idempotency_digest(run_id, step, call.name, call.arguments)
         idem_redis_key = keys.idempotency_key(tenant_id, digest)
-        cached = await redis.get(idem_redis_key)
-        if cached is not None:
-            return ToolResult.model_validate_json(cached).model_copy(
+        recorded = cast(
+            str,
+            await redis.eval(  # type: ignore[misc]
+                _START_SIDE_EFFECT_SCRIPT,
+                2,
+                idem_redis_key,
+                keys.fence_key(tenant_id, run_id),
+                "" if fence_token is None else str(fence_token),
+                _STARTED,
+                str(IDEMPOTENCY_TTL_S),
+            ),
+        )
+        if recorded == "stale":
+            raise StaleFenceError(f"stale fence {fence_token} cannot run {call.name}")
+        if recorded == _STARTED:
+            raise SideEffectInDoubtError(
+                f"{call.name} was started by a worker that died before recording "
+                "the outcome; not running it again"
+            )
+        if recorded:
+            return ToolResult.model_validate_json(recorded).model_copy(
                 update={"call_id": call.id}
             )
 
     try:
-        validated_args = tool.InputModel.model_validate(call.arguments)
         output_model = await tool.run(validated_args)
         result = ToolResult(
             call_id=call.id,
             ok=True,
             output=output_model.model_dump(mode="json"),
         )
-    except ValidationError as exc:
-        result = ToolResult(call_id=call.id, ok=False, error=str(exc))
     except Exception as exc:  # noqa: BLE001
         # str(exc) can be empty (e.g. TimeoutError()), which ToolResult rejects.
         error = str(exc) or type(exc).__name__
         result = ToolResult(call_id=call.id, ok=False, error=error)
 
-    if idem_redis_key is not None and result.ok:
-        await redis.set(idem_redis_key, result.model_dump_json(), ex=86400)
+    if idem_redis_key is not None:
+        # Failures too: a side effect that raised may still have happened.
+        await redis.set(idem_redis_key, result.model_dump_json(), ex=IDEMPOTENCY_TTL_S)
     return result
 
 
@@ -122,6 +169,7 @@ async def run_tool_with_telemetry(
     run_id: str,
     step: int,
     call: ToolCall,
+    fence_token: int | None = None,
 ) -> ToolResult:
     """Emit tool.call, execute with OTel tool span + metrics, and emit result/error."""
     tool = tools.get(call.name)
@@ -137,13 +185,24 @@ async def run_tool_with_telemetry(
             "side_effecting": side_effecting,
         },
     )
+    in_doubt: SideEffectInDoubtError | None = None
     with telemetry.tool_span(
         tenant_id=tenant_id, run_id=run_id, tool_name=call.name, call_id=call.id
     ) as t_span:
         telemetry.record_tool_call(tenant_id=tenant_id)
-        result = await execute_tool(
-            redis, tools, tenant_id=tenant_id, run_id=run_id, step=step, call=call
-        )
+        try:
+            result = await execute_tool(
+                redis,
+                tools,
+                tenant_id=tenant_id,
+                run_id=run_id,
+                step=step,
+                call=call,
+                fence_token=fence_token,
+            )
+        except SideEffectInDoubtError as exc:
+            in_doubt = exc
+            result = ToolResult(call_id=call.id, ok=False, error=str(exc))
         if not result.ok:
             mark_span_error(t_span, "tool_error", result.error or "")
 
@@ -160,6 +219,8 @@ async def run_tool_with_telemetry(
             "error": result.error,
         },
     )
+    if in_doubt is not None:
+        raise in_doubt
     return result
 
 

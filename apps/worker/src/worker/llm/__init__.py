@@ -34,7 +34,7 @@ from worker.llm.openai_client import (
     to_openai_tools,
 )
 from worker.llm.protocol import LLMClient
-from worker.llm.scripted import RecordedCall, ScriptedLLM
+from worker.llm.scripted import PerRunScriptedLLM, RecordedCall, ScriptedLLM
 from worker.llm.scripts import (
     DEFAULT_SCRIPT,
     get_script,
@@ -58,6 +58,7 @@ __all__ = [
     "LLMResponseError",
     "MissingAPIKeyError",
     "OpenAILLM",
+    "PerRunScriptedLLM",
     "RecordedCall",
     "ScriptExhaustedError",
     "ScriptedLLM",

@@ -7,6 +7,24 @@
 - The API refuses to start, and `scripts/dev_token.py` exits with an error, when `JWT_SECRET` is shorter than 32 bytes (RFC 7518 section 3.2).
 - `docker-compose.yml` no longer supplies a default `JWT_SECRET`. Compose commands fail until it is set in `.env` or the environment.
 
+### Added
+
+- Runs whose worker died are re-queued automatically once the lease expires, and another worker resumes from the last checkpoint. A run is taken over at most three times, then fails with `error`. Runs that were already stalled before upgrading are not picked up.
+
+### Changed
+
+- A side-effecting tool is marked as started before it runs. If a worker dies before recording the outcome, the run fails with `error` instead of repeating it. Failed side effects are recorded too.
+- A resumed step reuses the model's recorded answer instead of asking again.
+
+### Fixed
+
+- A run gets exactly one final event, and nothing is logged after it. Cancelling a run that already finished returns 409 and changes nothing; cancelling twice returns the cancelled run.
+- A cancel during a model call, or while a stalled run is being recovered, no longer stops the worker. If the API dies after saving a cancel, a worker adds the missing event once the run has been claimed.
+- Workers renew their lease while a step is running, not only between steps, and each worker process has its own ID.
+- A worker that loses a run, to another worker or to a cancel, moves on to the next run instead of exiting.
+- With the scripted provider, every run gets the whole script. A worker used to share one script across all its runs, so every run after the first failed with `error`.
+- The console's run graph no longer loses nodes and edges when events arrive quickly or you switch runs, and fit view shows the whole run. Each event rebuilt the nodes without a size, and React Flow hides a node until it is measured.
+
 ## v0.2.0 — 2026-11-30
 
 ### Breaking

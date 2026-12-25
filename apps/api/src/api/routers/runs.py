@@ -1,6 +1,7 @@
 """Run lifecycle, event streaming, and replay router."""
 
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from typing import Annotated
 
 from contracts import HaltReason, RunConfig, RunState
@@ -16,6 +17,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from pydantic import Field
+from worker.events import EventStreamClosedError
 from worker.replay import (
     ReplayIntegrityError,
     ReplayMismatchError,
@@ -143,12 +145,14 @@ async def cancel_run(
             else "concurrent modification",
         ) from exc
     if changed:
-        await events.append_event(
-            tenant.tenant_id,
-            state.run_id,
-            "run.cancelled",
-            {"halt_reason": HaltReason.CANCELLED.value},
-        )
+        # A worker that saw the cancelled state may have logged it already.
+        with suppress(EventStreamClosedError):
+            await events.append_event(
+                tenant.tenant_id,
+                state.run_id,
+                "run.cancelled",
+                {"halt_reason": HaltReason.CANCELLED.value},
+            )
     return state
 
 

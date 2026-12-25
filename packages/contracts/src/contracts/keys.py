@@ -35,6 +35,16 @@ def tenant_queue_scan_pattern() -> str:
     return "t:*:queue"
 
 
+def tenant_inflight_key(tenant_id: str) -> str:
+    """Return the Redis sorted-set key for a tenant's claimed, unfinished runs."""
+    return f"t:{_safe(tenant_id)}:inflight"
+
+
+def tenant_inflight_scan_pattern() -> str:
+    """Return the Redis SCAN pattern matching all per-tenant in-flight sets."""
+    return "t:*:inflight"
+
+
 def tenant_runs_key(tenant_id: str) -> str:
     """Return the Redis sorted-set key indexing a tenant's runs."""
     return f"t:{_safe(tenant_id)}:runs"
@@ -63,8 +73,10 @@ def quota_key(tenant_id: str, window: str) -> str:
 def idempotency_key(tenant_id: str, key: str) -> str:
     """Return the Redis key for a tenant's idempotency record.
 
-    `key` must be a sha256 hexdigest (64 lowercase hex chars) computed by the
-    caller over (run_id, step, tool_name, canonical-JSON(args)) — never a
-    composite human-readable string, and never anything derived from model output.
+    `key` must be a sha256 hexdigest (64 lowercase hex chars), never a composite
+    human-readable string. For tool calls the worker hashes canonical JSON of
+    {run_id, step, tool, args}. The model chooses the tool and args, so they are
+    part of the key, but its call id and text never are. For run creation the API
+    hashes the client's Idempotency-Key header.
     """
     return f"t:{_safe(tenant_id)}:idem:{_safe(key)}"

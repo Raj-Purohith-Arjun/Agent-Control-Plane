@@ -1,4 +1,4 @@
-import type { Edge, Node } from "@xyflow/react";
+import type { Edge, Node, NodeHandle, Position } from "@xyflow/react";
 import type { Event } from "@/lib/contracts.generated";
 
 export type NodeVisualStatus =
@@ -25,6 +25,24 @@ const STATUS_BORDER: Record<NodeVisualStatus, string> = {
   cancelled: "#6b7280",
 };
 
+// Every event rebuilds the node objects, and React Flow hides a rebuilt node (and
+// drops its edges) until it is measured again, which can be never. Declaring the
+// geometry up front means nothing waits for a measurement.
+const NODE_WIDTH = 150;
+const NODE_HEIGHT = 40;
+const HANDLE_SIZE = 6;
+
+function makeHandle(type: NodeHandle["type"], position: "top" | "bottom"): NodeHandle {
+  return {
+    type,
+    position: position as Position,
+    x: (NODE_WIDTH - HANDLE_SIZE) / 2,
+    y: (position === "top" ? 0 : NODE_HEIGHT) - HANDLE_SIZE / 2,
+    width: HANDLE_SIZE,
+    height: HANDLE_SIZE,
+  };
+}
+
 function makeNode(
   id: string,
   x: number,
@@ -35,6 +53,10 @@ function makeNode(
     id,
     position: { x, y },
     data,
+    width: NODE_WIDTH,
+    height: NODE_HEIGHT,
+    measured: { width: NODE_WIDTH, height: NODE_HEIGHT },
+    handles: [makeHandle("target", "top"), makeHandle("source", "bottom")],
     style: {
       borderWidth: 2,
       borderStyle: "solid",
@@ -44,7 +66,9 @@ function makeNode(
       fontSize: 12,
       background: "#ffffff",
       color: "#0f172a",
-      minWidth: 150,
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
     },
   };
 }
