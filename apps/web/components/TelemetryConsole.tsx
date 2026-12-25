@@ -234,7 +234,7 @@ export function TelemetryConsole() {
               {errorMsg}
             </div>
           )}
-          <RunGraphPanel events={events} />
+          <RunGraphPanel key={selectedRun?.run_id ?? "none"} events={events} />
           <RunDetailPanel
             selectedRun={selectedRun}
             events={events}

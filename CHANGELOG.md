@@ -10,6 +10,7 @@
 ### Fixed
 
 - With the scripted provider, every run gets the whole script. A worker used to share one script across all its runs, so every run after the first failed with `error`.
+- The console's run graph no longer loses nodes and edges when events arrive quickly or you switch runs, and fit view shows the whole run. Each event rebuilt the nodes without a size, and React Flow hides a node until it is measured.
 
 ## v0.2.0 — 2026-11-30
 
