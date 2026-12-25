@@ -63,8 +63,10 @@ def quota_key(tenant_id: str, window: str) -> str:
 def idempotency_key(tenant_id: str, key: str) -> str:
     """Return the Redis key for a tenant's idempotency record.
 
-    `key` must be a sha256 hexdigest (64 lowercase hex chars) computed by the
-    caller over (run_id, step, tool_name, canonical-JSON(args)) — never a
-    composite human-readable string, and never anything derived from model output.
+    `key` must be a sha256 hexdigest (64 lowercase hex chars), never a composite
+    human-readable string. For tool calls the worker hashes canonical JSON of
+    {run_id, step, tool, args}. The model chooses the tool and args, so they are
+    part of the key, but its call id and text never are. For run creation the API
+    hashes the client's Idempotency-Key header.
     """
     return f"t:{_safe(tenant_id)}:idem:{_safe(key)}"
