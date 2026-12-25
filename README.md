@@ -3,6 +3,7 @@
 Run LLM agents for multiple tenants on one Redis, with hard isolation, enforced budgets,
 and a live console showing every step.
 
+[![website](https://img.shields.io/badge/website-live-62dd8c)](https://raj-purohith-arjun.github.io/portfolio/agent-control-plane/)
 [![ci](https://github.com/Raj-Purohith-Arjun/Agent-Control-Plane/actions/workflows/ci.yml/badge.svg)](https://github.com/Raj-Purohith-Arjun/Agent-Control-Plane/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/Raj-Purohith-Arjun/Agent-Control-Plane)](LICENSE)
 ![python](https://img.shields.io/badge/python-3.12-blue)
@@ -10,19 +11,17 @@ and a live console showing every step.
 
 Most agent observability tools record what an agent did. This one runs it. The API owns
 run lifecycle, tenant isolation and quotas; the worker owns the agent loop, leases and
-checkpoints; the sandbox owns untrusted code. Telemetry is emitted as OpenTelemetry GenAI
-spans, so traces land in Jaeger, Langfuse or Phoenix rather than in a format only this
-project understands.
+checkpoints. A separate sandbox package runs untrusted code in containers; the worker does
+not call it yet. Telemetry is emitted as OpenTelemetry GenAI spans, so traces land in
+Jaeger, Langfuse or Phoenix rather than in a format only this project understands.
 
-<!-- TODO: replace with a real screenshot of the console at localhost:3000 showing a
-     run graph mid-execution. See "Adding the screenshot" at the bottom of this file.
-![The telemetry console showing a run graph, event feed and budget gauges](docs/img/console.png)
--->
+![The agent console after three runs: the run list, the run graph, step, token and time budgets, and the event feed](docs/img/console.png)
 
 ## Quickstart
 
-No API keys, no Docker, no network. The default provider is a deterministic scripted LLM,
-so a full multi-step run works offline:
+No API keys and no Docker. The first install needs a network connection to download
+packages; after that the demo runs offline. The default provider is a deterministic
+scripted LLM, so a full multi-step run needs no model:
 
 ```bash
 uv sync --frozen --all-packages
@@ -57,8 +56,8 @@ flowchart LR
   Web["apps/web — Next.js console"] -->|REST + SSE| API["apps/api — FastAPI"]
   API -->|"Lua CAS + Streams"| Redis[("Redis 8")]
   Redis -->|"round-robin claim + lease fence"| Worker["apps/worker — AgentRunner"]
-  Worker -->|"no secrets"| Sandbox["apps/sandbox — Docker"]
   Worker -->|"OTLP/HTTP :4318"| OTel["Jaeger / Langfuse / Phoenix"]
+  Sandbox["apps/sandbox — Docker<br/>separate package, not called yet"]
 ```
 
 | Package | Responsibility |
@@ -66,7 +65,7 @@ flowchart LR
 | `packages/contracts` | Pydantic v2 models (`extra="forbid"`), the only module that builds Redis keys, and JSON Schemas that generate the console's TypeScript types |
 | `apps/api` | JWT tenant auth, run CRUD, idempotency, hourly quotas, resumable SSE |
 | `apps/worker` | Agent loop, leases, checkpoints, budget halts, tool execution, OTel spans |
-| `apps/sandbox` | Throwaway containers for untrusted code |
+| `apps/sandbox` | Throwaway containers for untrusted code. Separate package, not yet called by the worker |
 | `apps/web` | Run list, live event feed, run graph, budget gauges |
 
 ## What it guarantees
@@ -81,12 +80,17 @@ are each enforced, and each terminal state records which limit was hit. Every ha
 has its own test.
 
 **Safe concurrency.** Workers claim runs under a lease with a monotonic fencing token, and
-every state write is a compare-and-set on the run's version. A stalled worker that wakes up
-late cannot overwrite the worker that replaced it.
+every state write is a compare-and-set on the run's version. If another worker has since
+claimed the run, a stalled worker that wakes up late cannot overwrite its run state or
+checkpoints. The event log is not fenced, so a late worker can still append events. Stalled
+runs are not re-queued automatically: something has to ask a worker to run them again.
 
 **Replay without re-firing side effects.** Runs are reconstructed from their event log
-against recorded responses. Side-effecting tools carry idempotency keys derived from
-durable state — never from model output — so a replay does not resend what already went out.
+against recorded responses. Side-effecting tools return their recorded result during
+a replay instead of running again. In live runs their successful results are cached for 24
+hours under a SHA-256 of the run id, step, tool name and canonical JSON arguments, so a
+retried step does not repeat them. The model chooses the tool and arguments, so a retry that
+asks for something different gets a different key. The model's call id is not part of it.
 
 **Interoperable traces.** One module emits the GenAI span tree (`invoke_agent` → `chat` →
 `execute_tool`) and its metrics. Point `OTEL_EXPORTER_OTLP_ENDPOINT` anywhere that speaks
@@ -132,7 +136,7 @@ Upstash Redis. Two accommodations are worth knowing about: Render's free tier ha
 background workers, so `RUN_WORKER_IN_PROCESS=1` runs the scheduler as an asyncio task
 inside the API and wakes on an in-process event rather than polling Redis (Upstash allows
 500k commands a month). And there is no Docker socket, so the hosted demo exercises the
-control plane, not the sandbox. Codespaces gets you the real thing.
+control plane only. Codespaces can run the full Compose stack.
 
 ## Development
 
@@ -144,5 +148,3 @@ make up         # full stack via docker compose
 
 Contributions and conventions are in [CONTRIBUTING.md](CONTRIBUTING.md); the architecture
 rules every change follows are in [AGENTS.md](AGENTS.md).
-
----
