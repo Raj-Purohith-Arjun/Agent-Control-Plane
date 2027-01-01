@@ -12,17 +12,11 @@ from worker.checkpoint import CheckpointData, CheckpointStore, PendingStep
 from worker.events import WorkerEventStore
 from worker.lease import Lease, LeaseLostError, LeaseManager, RunAlreadyLeasedError
 from worker.lifecycle import RunLifecycle, is_terminal
-from worker.llm import ChatMessage, LLMClient, LLMError, LLMResponse, ToolSpec
+from worker.llm import ChatMessage, LLMClient, LLMError
+from worker.progress import RunProgress, exhausted_budget
+from worker.steps import StepRunner
 from worker.telemetry import RunTelemetry
-from worker.tool_runner import (
-    SideEffectInDoubtError,
-    call_llm_with_telemetry,
-    canonical_call_signature,
-    llm_response_payload,
-    log_event,
-    record_token_quota,
-    run_tool_with_telemetry,
-)
+from worker.tool_runner import SideEffectInDoubtError, log_event
 
 
 class AgentRunner:
@@ -39,23 +33,20 @@ class AgentRunner:
         max_output_tokens: int = 1024,
         telemetry: RunTelemetry | None = None,
     ) -> None:
-        self.redis = redis
-        self.llm = llm
-        self.tools = {tool.name: tool for tool in tools}
-        self.tool_specs = [ToolSpec.from_tool(tool) for tool in tools]
         self.clock = clock
-        self.system_prompt = system_prompt
-        self.max_output_tokens = max_output_tokens
         self.telemetry = telemetry or RunTelemetry()
         self.leases = LeaseManager(redis)
         self.events = WorkerEventStore(redis)
         self.checkpoints = CheckpointStore(redis)
         self.lifecycle = RunLifecycle(self.leases, self.events)
-
-    def _has_side_effects(self, resp: LLMResponse) -> bool:
-        return any(
-            call.name in self.tools and self.tools[call.name].side_effecting
-            for call in resp.tool_calls
+        self.steps = StepRunner(
+            redis,
+            llm=llm,
+            tools=tools,
+            events=self.events,
+            telemetry=self.telemetry,
+            system_prompt=system_prompt,
+            max_output_tokens=max_output_tokens,
         )
 
     async def _emit_cancelled(self, state: RunState) -> RunState:
@@ -103,24 +94,46 @@ class AgentRunner:
         started_at: float,
         root_span: Span,
     ) -> RunState:
-        tenant_id, run_id = lease.tenant_id, lease.run_id
-        state = await self.leases.get_run(tenant_id, run_id)
+        state = await self.leases.get_run(lease.tenant_id, lease.run_id)
         if state.status is RunStatus.CANCELLED:
             return await self._emit_cancelled(state)
         if is_terminal(state):
             return state
 
-        ids = {"run_id": run_id, "tenant_id": tenant_id}
-        checkpoint = await self.checkpoints.load(tenant_id, run_id)
-        pending: PendingStep | None = None
+        state, progress = await self._start_or_resume(
+            lease, state, prompt=prompt, started_at=started_at
+        )
+        # The last worker died after the final answer but before completing the run.
+        if progress.has_final_answer:
+            return await self.lifecycle.succeed(lease, state)
+
+        while True:
+            state = await self.leases.get_run(lease.tenant_id, lease.run_id)
+            if state.status is RunStatus.CANCELLED:
+                return await self._emit_cancelled(state)
+
+            exhausted = exhausted_budget(state, self.clock() - progress.started_at)
+            if exhausted is not None:
+                return await self.lifecycle.halt(
+                    lease, state, exhausted, root_span=root_span
+                )
+            if not await self.leases.renew_lease(lease):
+                raise LeaseLostError(f"lost the lease on run {lease.run_id}")
+
+            state = await self._run_step(lease, state, progress, root_span)
+            if is_terminal(state):
+                return state
+
+    async def _start_or_resume(
+        self, lease: Lease, state: RunState, *, prompt: str, started_at: float
+    ) -> tuple[RunState, RunProgress]:
+        """Mark a queued run as started, or pick up where the last worker stopped."""
+        ids = {"run_id": lease.run_id, "tenant_id": lease.tenant_id}
+        checkpoint = await self.checkpoints.load(lease.tenant_id, lease.run_id)
         if checkpoint is None:
-            messages = [ChatMessage(role="user", content=prompt)]
-            recent_calls: list[str] = []
+            progress = RunProgress.begin(prompt, started_at)
         else:
-            messages = list(checkpoint.messages)
-            recent_calls = list(checkpoint.recent_calls)
-            pending = checkpoint.pending
-            started_at -= checkpoint.elapsed_s
+            progress = RunProgress.resume(checkpoint, started_at)
             log_event("run.resumed", **ids, step=checkpoint.step)
 
         if state.status is RunStatus.QUEUED:
@@ -130,7 +143,7 @@ class AgentRunner:
                 updater=lambda s: s.model_copy(update={"status": RunStatus.RUNNING}),
             )
             await self.events.append_event(
-                tenant_id, run_id, "run.started", {"prompt": prompt}
+                lease.tenant_id, lease.run_id, "run.started", {"prompt": prompt}
             )
             log_event("run.started", **ids)
         elif checkpoint is not None and checkpoint.step > state.step:
@@ -141,158 +154,101 @@ class AgentRunner:
                 checkpoint.step,
                 max(state.tokens_used, checkpoint.tokens_used),
             )
+        return state, progress
 
-        # The last worker died after the final answer but before completing the run.
-        if pending is None and messages[-1].role == "assistant":
-            return await self.lifecycle.succeed(lease, state)
-
-        while True:
-            latest = await self.leases.get_run(tenant_id, run_id)
-            if latest.status is RunStatus.CANCELLED:
-                return await self._emit_cancelled(latest)
-            state = latest
-
-            if self.clock() - started_at >= state.config.max_wall_clock_s:
+    async def _run_step(
+        self, lease: Lease, state: RunState, progress: RunProgress, root_span: Span
+    ) -> RunState:
+        """Run one step and return the run's new state, terminal if it ended here."""
+        step_num = state.step + 1
+        pending, progress.pending = progress.pending, None
+        if pending is not None:
+            resp = pending.response
+            if pending.records_expired() and self.steps.has_side_effects(resp):
+                log_event(
+                    "run.side_effect_records_expired",
+                    run_id=lease.run_id,
+                    tenant_id=lease.tenant_id,
+                )
                 return await self.lifecycle.halt(
-                    lease, state, HaltReason.MAX_WALL_CLOCK, root_span=root_span
+                    lease, state, HaltReason.ERROR, status=RunStatus.FAILED
                 )
-            if state.step >= state.config.max_steps:
-                return await self.lifecycle.halt(
-                    lease, state, HaltReason.MAX_STEPS, root_span=root_span
-                )
-            if state.tokens_used >= state.config.max_tokens:
-                return await self.lifecycle.halt(
-                    lease, state, HaltReason.MAX_TOKENS, root_span=root_span
-                )
-
-            if not await self.leases.renew_lease(lease):
-                raise LeaseLostError(f"lost the lease on run {run_id}")
-            step_num = state.step + 1
-            if pending is not None:
-                resp = pending.response
-                if pending.records_expired() and self._has_side_effects(resp):
-                    log_event("run.side_effect_records_expired", **ids)
-                    return await self.lifecycle.halt(
-                        lease, state, HaltReason.ERROR, status=RunStatus.FAILED
-                    )
-            else:
-                await self.events.append_event(
-                    tenant_id, run_id, "step.started", {"step": step_num}
-                )
-                await self.events.append_event(
-                    tenant_id, run_id, "llm.request", {"step": step_num}
-                )
-
-                try:
-                    resp = await call_llm_with_telemetry(
-                        self.llm,
-                        self.telemetry,
-                        tenant_id=tenant_id,
-                        run_id=run_id,
-                        messages=messages,
-                        tool_specs=self.tool_specs,
-                        system_prompt=self.system_prompt,
-                        max_output_tokens=self.max_output_tokens,
-                    )
-                except LLMError:
-                    return await self.lifecycle.halt(
-                        lease,
-                        state,
-                        HaltReason.ERROR,
-                        status=RunStatus.FAILED,
-                        root_span=root_span,
-                    )
-
-                await self.events.append_event(
-                    tenant_id,
-                    run_id,
-                    "llm.response",
-                    llm_response_payload(step_num, resp),
-                )
-                await record_token_quota(self.redis, tenant_id, resp.usage.total_tokens)
-            new_tokens = state.tokens_used + resp.usage.total_tokens
-            messages.append(
-                ChatMessage(
-                    role="assistant", content=resp.text, tool_calls=resp.tool_calls
-                )
-            )
-
-            if new_tokens >= state.config.max_tokens and (
-                resp.tool_calls or new_tokens > state.config.max_tokens
-            ):
+        else:
+            try:
+                resp = await self.steps.ask_model(lease, step_num, progress.messages)
+            except LLMError:
                 return await self.lifecycle.halt(
                     lease,
                     state,
-                    HaltReason.MAX_TOKENS,
+                    HaltReason.ERROR,
+                    status=RunStatus.FAILED,
+                    root_span=root_span,
+                )
+
+        new_tokens = state.tokens_used + resp.usage.total_tokens
+        if new_tokens >= state.config.max_tokens and (
+            resp.tool_calls or new_tokens > state.config.max_tokens
+        ):
+            return await self.lifecycle.halt(
+                lease,
+                state,
+                HaltReason.MAX_TOKENS,
+                step=step_num,
+                tokens_used=new_tokens,
+                root_span=root_span,
+            )
+
+        if resp.tool_calls and pending is None:
+            await self.checkpoints.save_pending(
+                lease,
+                CheckpointData(
+                    step=state.step,
+                    messages=progress.messages,
+                    recent_calls=progress.recent_calls,
+                    tokens_used=state.tokens_used,
+                    elapsed_s=self.clock() - progress.started_at,
+                    pending=PendingStep(response=resp),
+                ),
+            )
+        progress.messages.append(
+            ChatMessage(role="assistant", content=resp.text, tool_calls=resp.tool_calls)
+        )
+
+        for call in resp.tool_calls:
+            if progress.is_looping(call, state.config):
+                return await self.lifecycle.halt(
+                    lease,
+                    state,
+                    HaltReason.LOOP_DETECTED,
                     step=step_num,
                     tokens_used=new_tokens,
                     root_span=root_span,
                 )
-
-            if resp.tool_calls and pending is None:
-                await self.checkpoints.save_pending(
+            try:
+                result = await self.steps.run_tool(lease, step_num, call)
+            except SideEffectInDoubtError:
+                return await self.lifecycle.halt(
                     lease,
-                    CheckpointData(
-                        step=state.step,
-                        messages=messages[:-1],
-                        recent_calls=recent_calls,
-                        tokens_used=state.tokens_used,
-                        elapsed_s=self.clock() - started_at,
-                        pending=PendingStep(response=resp),
-                    ),
-                )
-            pending = None
-
-            for call in resp.tool_calls:
-                sig = canonical_call_signature(call)
-                recent_calls.append(sig)
-                if len(recent_calls) > state.config.loop_window:
-                    recent_calls = recent_calls[-state.config.loop_window :]
-                if recent_calls.count(sig) >= state.config.loop_repeat_threshold:
-                    return await self.lifecycle.halt(
-                        lease,
-                        state,
-                        HaltReason.LOOP_DETECTED,
-                        step=step_num,
-                        tokens_used=new_tokens,
-                        root_span=root_span,
-                    )
-
-                try:
-                    result = await run_tool_with_telemetry(
-                        self.redis,
-                        self.tools,
-                        self.events,
-                        self.telemetry,
-                        tenant_id=tenant_id,
-                        run_id=run_id,
-                        step=step_num,
-                        call=call,
-                        fence_token=lease.fence_token,
-                    )
-                except SideEffectInDoubtError:
-                    return await self.lifecycle.halt(
-                        lease,
-                        state,
-                        HaltReason.ERROR,
-                        status=RunStatus.FAILED,
-                        step=step_num,
-                        tokens_used=new_tokens,
-                        root_span=root_span,
-                    )
-                messages.append(ChatMessage(role="tool", tool_result=result))
-
-            await self.checkpoints.save(
-                lease,
-                CheckpointData(
+                    state,
+                    HaltReason.ERROR,
+                    status=RunStatus.FAILED,
                     step=step_num,
-                    messages=messages,
-                    recent_calls=recent_calls,
                     tokens_used=new_tokens,
-                    elapsed_s=self.clock() - started_at,
-                ),
-            )
-            state = await self.lifecycle.advance(lease, state, step_num, new_tokens)
+                    root_span=root_span,
+                )
+            progress.messages.append(ChatMessage(role="tool", tool_result=result))
 
-            if not resp.tool_calls:
-                return await self.lifecycle.succeed(lease, state)
+        await self.checkpoints.save(
+            lease,
+            CheckpointData(
+                step=step_num,
+                messages=progress.messages,
+                recent_calls=progress.recent_calls,
+                tokens_used=new_tokens,
+                elapsed_s=self.clock() - progress.started_at,
+            ),
+        )
+        state = await self.lifecycle.advance(lease, state, step_num, new_tokens)
+        if resp.tool_calls:
+            return state
+        return await self.lifecycle.succeed(lease, state)
