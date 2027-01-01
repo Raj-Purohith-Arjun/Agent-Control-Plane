@@ -95,10 +95,11 @@ async def test_http_get_allowlist_ssrf_and_redirects() -> None:
 
 
 async def test_write_file_sandbox_and_extra_forbid(tmp_path: Path) -> None:
-    writer = WriteFileTool(tmp_path)
+    writer = WriteFileTool(tmp_path).for_run("org_1", "acme", "run_1")
+    run_dir = tmp_path / "org_1" / "acme" / "run_1"
     out = await writer.run(writer.InputModel(path="notes/out.txt", content="ok"))
     assert out.bytes_written == 2
-    assert (tmp_path / "notes" / "out.txt").read_text(encoding="utf-8") == "ok"
+    assert (run_dir / "notes" / "out.txt").read_text(encoding="utf-8") == "ok"
 
     with pytest.raises(ValidationError, match="extra_forbidden"):
         writer.InputModel.model_validate(
@@ -124,6 +125,7 @@ async def test_side_effecting_tool_idempotency_replay_and_key_uniqueness(
 
     writer = WriteFileTool(tmp_path)
     tools = {writer.name: writer}
+    run_dir = tmp_path / "org_1" / "acme" / "run_1"
     call = ToolCall(
         id="c1",
         name="write_file",
@@ -140,11 +142,11 @@ async def test_side_effecting_tool_idempotency_replay_and_key_uniqueness(
         call=call,
     )
     assert r1.ok is True
-    assert (tmp_path / "out.txt").read_text(encoding="utf-8") == "first"
+    assert (run_dir / "out.txt").read_text(encoding="utf-8") == "first"
 
     # Remove the file on disk and replay the exact same (run_id, step, tool, args):
     # idempotency cache must return cached ToolResult WITHOUT re-writing the file.
-    (tmp_path / "out.txt").unlink()
+    (run_dir / "out.txt").unlink()
     r2 = await execute_tool(
         fake_redis,  # type: ignore[arg-type]
         tools,
@@ -156,7 +158,7 @@ async def test_side_effecting_tool_idempotency_replay_and_key_uniqueness(
     )
     assert r2.ok is True
     assert r2.output == r1.output
-    assert not (tmp_path / "out.txt").exists()
+    assert not (run_dir / "out.txt").exists()
 
     # Different step DOES execute again
     r3 = await execute_tool(
@@ -169,7 +171,7 @@ async def test_side_effecting_tool_idempotency_replay_and_key_uniqueness(
         call=call,
     )
     assert r3.ok is True
-    assert (tmp_path / "out.txt").read_text(encoding="utf-8") == "first"
+    assert (run_dir / "out.txt").read_text(encoding="utf-8") == "first"
 
 
 def test_demo_script_runs_cleanly() -> None:

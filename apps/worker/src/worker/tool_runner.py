@@ -5,7 +5,14 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
-from contracts import Tool, ToolCall, ToolResult, canonical_json, keys
+from contracts import (
+    RunScopedTool,
+    Tool,
+    ToolCall,
+    ToolResult,
+    canonical_json,
+    keys,
+)
 from contracts._types import utc_now
 from pydantic import JsonValue, ValidationError
 from redis.asyncio import Redis
@@ -104,6 +111,8 @@ async def execute_tool(
     tool = tools.get(call.name)
     if tool is None:
         return ToolResult(call_id=call.id, ok=False, error=f"unknown tool: {call.name}")
+    if isinstance(tool, RunScopedTool):
+        tool = tool.for_run(org_id, tenant_id, run_id)
 
     try:
         validated_args = tool.InputModel.model_validate(call.arguments)

@@ -11,7 +11,7 @@ from contracts.health import HealthzResponse
 from contracts.jwt_secret import validate_jwt_secret
 from contracts.payloads import validate_event_payload
 from contracts.run import RunConfig, RunState
-from contracts.tools import Tool, ToolCall, ToolResult
+from contracts.tools import RunScopedTool, Tool, ToolCall, ToolResult
 
 __all__ = [
     "GENESIS_HASH",
@@ -21,6 +21,7 @@ __all__ = [
     "HaltReason",
     "HealthzResponse",
     "RunConfig",
+    "RunScopedTool",
     "RunState",
     "RunStatus",
     "StopReason",
