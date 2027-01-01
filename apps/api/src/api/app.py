@@ -12,7 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from api.auth import load_jwt_secret
 from api.deps import get_redis
 from api.in_process_worker import run_in_process_worker
+from api.routers.customers import router as customers_router
 from api.routers.health import router as health_router
+from api.routers.run_token import router as run_token_router
 from api.routers.runs import router as runs_router
 
 __all__ = ["app", "get_redis"]
@@ -56,3 +58,5 @@ app.add_middleware(
 
 app.include_router(health_router)
 app.include_router(runs_router)
+app.include_router(customers_router)
+app.include_router(run_token_router)

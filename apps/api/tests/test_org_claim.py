@@ -33,6 +33,7 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient,
 
 def _auth(secret: str = SECRET, **claims: object) -> dict[str, str]:
     payload = {
+        "aud": "acp-console",
         "sub": "acme",
         "tenant_id": "acme",
         "scopes": ["runs:read", "runs:write"],
@@ -95,7 +96,10 @@ def test_dev_token_script_puts_demo_tenants_in_the_demo_org() -> None:
         check=True,
     )
     tokens = [line.split(": ")[1] for line in proc.stdout.splitlines()]
-    claims = [jwt.decode(token, SECRET, algorithms=["HS256"]) for token in tokens]
+    claims = [
+        jwt.decode(token, SECRET, algorithms=["HS256"], audience="acp-console")
+        for token in tokens
+    ]
     assert [(c["org_id"], c["tenant_id"]) for c in claims] == [
         ("demo", "acme"),
         ("demo", "globex"),

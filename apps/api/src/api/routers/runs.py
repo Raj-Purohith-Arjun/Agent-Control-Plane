@@ -1,10 +1,9 @@
 """Run lifecycle, event streaming, and replay router."""
 
 from collections.abc import AsyncIterator
-from contextlib import suppress
 from typing import Annotated
 
-from contracts import HaltReason, RunConfig, RunState
+from contracts import RunState
 from fastapi import (
     APIRouter,
     Body,
@@ -16,8 +15,6 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from pydantic import Field
-from worker.events import EventStreamClosedError
 from worker.replay import (
     ReplayIntegrityError,
     ReplayMismatchError,
@@ -25,26 +22,15 @@ from worker.replay import (
     replay_run,
 )
 
+from api import run_actions
 from api.auth import TenantContext, require_scope
 from api.deps import get_event_store, get_quota_enforcer, get_run_store
 from api.events import EventPage, EventStore, format_sse
-from api.in_process_worker import notify_run_queued
-from api.quotas import QuotaEnforcer, QuotaExceededError
-from api.runs import (
-    RunListPage,
-    RunNotFoundError,
-    RunStore,
-    RunTerminalError,
-    StaleVersionError,
-)
+from api.quotas import QuotaEnforcer
+from api.run_actions import CreateRunRequest
+from api.runs import RunListPage, RunNotFoundError, RunStore
 
 router = APIRouter(prefix="/v1/runs")
-
-
-class CreateRunRequest(RunConfig):
-    """Run creation payload extending RunConfig with an optional prompt."""
-
-    prompt: str | None = Field(default=None, min_length=1)
 
 
 @router.post("", response_model=RunState, status_code=status.HTTP_201_CREATED)
@@ -57,42 +43,10 @@ async def create_run(
     body: Annotated[CreateRunRequest | None, Body()] = None,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RunState:
-    if idempotency_key is not None:
-        existing = await store.find_idempotent_run(
-            tenant.org_id, tenant.tenant_id, idempotency_key
-        )
-        if existing is not None:
-            response.status_code = status.HTTP_200_OK
-            return existing
-
-    try:
-        await quotas.check_and_consume_run(tenant.org_id, tenant.tenant_id)
-    except QuotaExceededError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=exc.reason,
-            headers={"Retry-After": str(exc.retry_after)},
-        ) from exc
-
-    config = (
-        RunConfig(**body.model_dump(exclude={"prompt"}))
-        if body is not None
-        else RunConfig()
+    state, created = await run_actions.submit_run(
+        tenant, store, events, quotas, body, idempotency_key
     )
-    state, created = await store.create_run(
-        tenant.org_id,
-        tenant.tenant_id,
-        config,
-        idempotency_header=idempotency_key,
-        prompt=body.prompt if body is not None else None,
-    )
-    if created:
-        await events.append_event(
-            tenant.org_id, tenant.tenant_id, state.run_id, "run.queued"
-        )
-        notify_run_queued()
-    else:
-        await quotas.refund_run(tenant.org_id, tenant.tenant_id)
+    if not created:
         response.status_code = status.HTTP_200_OK
     return state
 
@@ -104,15 +58,7 @@ async def list_runs(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> RunListPage:
-    try:
-        return await store.list_runs(
-            tenant.org_id, tenant.tenant_id, cursor=cursor, limit=limit
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="invalid cursor",
-        ) from exc
+    return await run_actions.list_page(tenant, store, cursor, limit)
 
 
 @router.get("/{run_id}", response_model=RunState)
@@ -121,13 +67,7 @@ async def get_run(
     tenant: Annotated[TenantContext, Depends(require_scope("runs:read"))],
     store: Annotated[RunStore, Depends(get_run_store)],
 ) -> RunState:
-    try:
-        return await store.get_run(tenant.org_id, tenant.tenant_id, run_id)
-    except RunNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="run not found",
-        ) from exc
+    return await run_actions.read_run(tenant, store, run_id)
 
 
 @router.post("/{run_id}/cancel", response_model=RunState)
@@ -137,33 +77,7 @@ async def cancel_run(
     store: Annotated[RunStore, Depends(get_run_store)],
     events: Annotated[EventStore, Depends(get_event_store)],
 ) -> RunState:
-    try:
-        state, changed = await store.cancel_run_with_status(
-            tenant.org_id, tenant.tenant_id, run_id
-        )
-    except RunNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="run not found",
-        ) from exc
-    except (StaleVersionError, RunTerminalError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc)
-            if isinstance(exc, RunTerminalError)
-            else "concurrent modification",
-        ) from exc
-    if changed:
-        # A worker that saw the cancelled state may have logged it already.
-        with suppress(EventStreamClosedError):
-            await events.append_event(
-                tenant.org_id,
-                tenant.tenant_id,
-                state.run_id,
-                "run.cancelled",
-                {"halt_reason": HaltReason.CANCELLED.value},
-            )
-    return state
+    return await run_actions.cancel(tenant, store, events, run_id)
 
 
 @router.get("/{run_id}/events", response_model=EventPage)

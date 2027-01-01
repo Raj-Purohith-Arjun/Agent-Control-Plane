@@ -44,6 +44,14 @@ describe("GET /api/dev-tokens", () => {
     expect(Object.keys(tokens).sort()).toEqual(["acme", "globex", "initech"]);
   });
 
+  it("mints console tokens", async () => {
+    const { tokens } = (await (await GET()).json()) as { tokens: Record<string, string> };
+    const audiences = Object.values(tokens).map(
+      (token) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).aud,
+    );
+    expect(audiences).toEqual(["acp-console", "acp-console", "acp-console"]);
+  });
+
   it("mints every demo tenant into the demo organization", async () => {
     const { tokens } = (await (await GET()).json()) as { tokens: Record<string, string> };
     const claims = Object.entries(tokens).map(([tenant, token]) => {

@@ -9,6 +9,7 @@ from redis.asyncio import Redis, from_url
 
 from api.config import ApiSettings
 from api.events import EventStore
+from api.org_keys import OrgKeyStore
 from api.quotas import QuotaEnforcer, QuotaLimits
 from api.runs import RunStore
 
@@ -24,6 +25,10 @@ async def get_redis() -> AsyncGenerator[Redis, None]:
 
 def get_run_store(redis: Annotated[Redis, Depends(get_redis)]) -> RunStore:
     return RunStore(redis)
+
+
+def get_org_key_store(redis: Annotated[Redis, Depends(get_redis)]) -> OrgKeyStore:
+    return OrgKeyStore(redis)
 
 
 def get_event_store(redis: Annotated[Redis, Depends(get_redis)]) -> EventStore:

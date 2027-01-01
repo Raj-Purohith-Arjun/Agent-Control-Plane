@@ -21,6 +21,9 @@ PUBLIC_KEY_FUNCTIONS: list[tuple[str, Callable[..., str], int]] = [
     and inspect.signature(fn).return_annotation is str
 ]
 
+# These belong to an organization and to no customer, so they have no `:t:` part.
+ORG_KEY_FUNCTIONS = {"org_api_key", "org_api_key_index"}
+
 
 def _generate_safe_ids(seed: int = 42, count: int = 40) -> list[str]:
     rng = random.Random(seed)
@@ -46,6 +49,8 @@ def test_public_key_functions_cover_expected_keyspace() -> None:
         "checkpoint_key",
         "quota_key",
         "idempotency_key",
+        "org_api_key",
+        "org_api_key_index",
     }
 
 
@@ -54,13 +59,29 @@ def test_every_public_key_function_prefixes_with_tenant_id(tenant_id: str) -> No
     assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant_id)
     secondary = _generate_safe_ids(seed=99, count=5)[0]
     for name, fn, arity in PUBLIC_KEY_FUNCTIONS:
-        if arity == 0:
+        if arity == 0 or name in ORG_KEY_FUNCTIONS:
             continue
         args = ["org_1", tenant_id] + [secondary] * (arity - 2)
         built = fn(*args)
         assert built.startswith(f"acp:{{org_1}}:t:{tenant_id}:"), (
             f"{name} returned {built!r}, expected prefix acp:{{org_1}}:t:{tenant_id}:"
         )
+
+
+def test_org_level_keys_cannot_be_confused_with_tenant_keys() -> None:
+    digest = "a" * 64
+    built = {keys.org_api_key("org_1", digest), keys.org_api_key_index("org_1")}
+    assert built == {f"acp:{{org_1}}:api_key:{digest}", "acp:{org_1}:api_keys"}
+    for key in built:
+        with pytest.raises(ValueError, match="not a tenant key"):
+            keys.parse_tenant_scope(key)
+    for crafted in ("x:t:acme:run:1", "x}", "x*", ""):
+        with pytest.raises(ValidationError):
+            keys.org_api_key("org_1", crafted)
+        with pytest.raises(ValidationError):
+            keys.org_api_key(crafted, digest)
+        with pytest.raises(ValidationError):
+            keys.org_api_key_index(crafted)
 
 
 def test_tenant_queue_scan_pattern() -> None:
@@ -119,8 +140,8 @@ def test_crafted_tenant_id_cannot_produce_key_under_another_tenant_prefix() -> N
         "victim*",
     ]
     for crafted in crafted_inputs:
-        for _, fn, arity in PUBLIC_KEY_FUNCTIONS:
-            if arity == 0:
+        for name, fn, arity in PUBLIC_KEY_FUNCTIONS:
+            if arity == 0 or name in ORG_KEY_FUNCTIONS:
                 continue
             args: list[Any] = ["org_1", crafted] + ["run_1"] * (arity - 2)
             with pytest.raises(ValidationError):

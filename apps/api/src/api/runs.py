@@ -21,6 +21,9 @@ if ARGV[1] ~= '' then
     end
 end
 redis.call('HSET', KEYS[1], 'state', ARGV[3], 'version', '0')
+if ARGV[5] ~= '' then
+    redis.call('HSET', KEYS[1], 'run_token_jti', ARGV[5])
+end
 redis.call('ZADD', KEYS[2], tonumber(ARGV[4]), ARGV[2])
 redis.call('XADD', KEYS[3], '*', 'run_id', ARGV[2])
 if ARGV[1] ~= '' then
@@ -84,6 +87,7 @@ class RunStore:
         config: RunConfig,
         idempotency_header: str | None = None,
         prompt: str | None = None,
+        run_token_jti: str | None = None,
     ) -> tuple[RunState, bool]:
         run_id = f"run_{uuid4().hex[:24]}"
         has_idem = "1" if idempotency_header is not None else ""
@@ -121,6 +125,7 @@ class RunStore:
                 run_id,
                 state.model_dump_json(),
                 str(time.time_ns()),
+                run_token_jti or "",
             ),
         )
         if existing_id:
@@ -148,6 +153,15 @@ class RunStore:
         if raw is None:
             raise RunNotFoundError(safe_run_id)
         return RunState.model_validate_json(raw)
+
+    async def get_run_token_jti(
+        self, org_id: str, tenant_id: str, run_id: str
+    ) -> str | None:
+        """Return the id of the run's only valid run token, or None if it has none."""
+        jti = await self.redis.hget(  # type: ignore[misc]
+            keys.run_key(org_id, tenant_id, _valid_run_id(run_id)), "run_token_jti"
+        )
+        return None if jti is None else str(jti)
 
     async def list_runs(
         self,

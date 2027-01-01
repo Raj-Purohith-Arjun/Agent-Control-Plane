@@ -18,6 +18,7 @@ function mintHs256(tenantId: string, secret: string, ttlSeconds = 86400): string
   const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
   const payload = b64url(
     JSON.stringify({
+      aud: "acp-console",
       sub: tenantId,
       org_id: DEMO_ORG,
       tenant_id: tenantId,

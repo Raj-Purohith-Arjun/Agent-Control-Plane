@@ -10,6 +10,8 @@ from contracts import keys
 from pydantic import ValidationError
 
 ORG_IDS = ["a", "demo", "org_01", "t-99", "t", "acp", "-", "_", "Z" * 64]
+# These belong to an organization and to no customer.
+ORG_BUILDERS = {"org_api_key", "org_api_key_index"}
 BUILDERS: dict[str, Callable[..., str]] = {
     name: fn
     for name, fn in inspect.getmembers(keys, inspect.isfunction)
@@ -25,8 +27,11 @@ def _build_all(org_id: str, tenant_id: str, other: str) -> dict[str, str]:
     built: dict[str, str] = {}
     for name, fn in BUILDERS.items():
         params = list(inspect.signature(fn).parameters)
-        assert params[:2] == ["org_id", "tenant_id"], f"{name} takes {params}"
-        built[name] = fn(org_id, tenant_id, *[other] * (len(params) - 2))
+        scope = [org_id] if name in ORG_BUILDERS else [org_id, tenant_id]
+        expected = ["org_id", "tenant_id"][: len(scope)]
+        assert params[: len(scope)] == expected, f"{name} takes {params}"
+        assert name not in ORG_BUILDERS or "tenant_id" not in params
+        built[name] = fn(*scope, *[other] * (len(params) - len(scope)))
     return built
 
 

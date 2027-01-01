@@ -15,6 +15,7 @@ DEFAULT_SCOPES = ["runs:read", "runs:write"]
 def mint_hs256(tenant_id: str, secret: str, ttl_s: int = 86400) -> str:
     now = int(time.time())
     payload = {
+        "aud": "acp-console",
         "sub": tenant_id,
         "org_id": DEMO_ORG,
         "tenant_id": tenant_id,

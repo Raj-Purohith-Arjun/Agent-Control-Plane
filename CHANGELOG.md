@@ -6,6 +6,7 @@
 
 - **Flush development data when upgrading** (`docker compose exec redis redis-cli FLUSHDB`). Every Redis key is now `acp:{<org_id>}:t:<tenant_id>:...`, and `RunState` and `Lease` require `org_id`. There is no migration: runs stored by earlier versions are no longer found.
 - Tokens need an `org_id` claim. One without it, or with an invalid one, gets 401, so mint new dev tokens. The demo tenants are in the organization `demo`.
+- Console tokens need `aud: "acp-console"`. Tokens minted before this change get 401, so mint new ones.
 - The API refuses to start, and `scripts/dev_token.py` exits with an error, when `JWT_SECRET` is shorter than 32 bytes (RFC 7518 section 3.2).
 - `/api/dev-tokens` returns 404 unless `ENABLE_DEV_TOKENS=1` and `NODE_ENV` is not `production`. A hosted console no longer mints tokens; paste one into the token field.
 - Compose publishes every port on `127.0.0.1` only, so the stack is no longer reachable from other machines.
@@ -13,6 +14,8 @@
 
 ### Added
 
+- Organization API keys, managed with `scripts/org_key.py create|list|revoke --org <id>`. A key works for every customer of its organization on the new `/v1/customers/{tenant_id}/runs` routes: create, list, read and cancel.
+- Run tokens: a run created with an organization key comes with a `run_token`, returned once, that reads that run at `GET /v1/run` until the run ends or the token expires.
 - Organizations: a level above tenants, so two organizations can use the same tenant name. Runs, worker log lines, spans and metrics include `org_id`.
 - Runs whose worker died are re-queued automatically once the lease expires, and another worker resumes from the last checkpoint. A run is taken over at most three times, then fails with `error`. Runs that were already stalled before upgrading are not picked up.
 

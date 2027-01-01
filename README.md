@@ -49,6 +49,17 @@ The same commands work in PowerShell.
 Console at `localhost:3000`, traces at `localhost:16686`. Or open the repo in Codespaces
 with the badge above to skip installing tools locally; set `JWT_SECRET` in `.env` there too.
 
+To call the API from your own backend, create an organization key. It works for every customer
+of that organization, and each run it creates comes with a token that can read only that run:
+
+```bash
+export REDIS_URL=redis://localhost:6379/0
+KEY=$(uv run python scripts/org_key.py create --org demo)   # printed once; list and revoke need --org too
+curl -X POST localhost:8000/v1/customers/acme/runs -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"prompt": "hello"}'   # the response has run_token
+curl localhost:8000/v1/run -H "Authorization: Bearer <run_token>"   # 409 once the run has ended
+```
+
 ## How it works
 
 ```mermaid
@@ -63,7 +74,7 @@ flowchart LR
 | Package | Responsibility |
 | --- | --- |
 | `packages/contracts` | Pydantic v2 models (`extra="forbid"`), the only module that builds Redis keys, and JSON Schemas that generate the console's TypeScript types |
-| `apps/api` | JWT tenant auth, run CRUD, idempotency, hourly quotas, resumable SSE |
+| `apps/api` | Console tokens, organization keys and run tokens, run CRUD, idempotency, hourly quotas, resumable SSE |
 | `apps/worker` | Agent loop, leases, checkpoints, budget halts, tool execution, OTel spans |
 | `apps/sandbox` | Throwaway containers for untrusted code. Separate package, not yet called by the worker |
 | `apps/web` | Run list, live event feed, run graph, budget gauges |
@@ -72,7 +83,8 @@ flowchart LR
 
 **Tenant isolation.** An organization has customers (`tenant_id`), and customers have runs. Every
 Redis key is built in one module as `acp:{<org_id>}:t:<tenant_id>:...`; a test greps the codebase
-to keep it that way. Both ids come from the signed token. Reading another tenant's or
+to keep it that way. Only an organization's API key records have no tenant. The organization always
+comes from the credential, never from the request. Reading another tenant's or
 organization's run returns 404, not 403, so existence does not leak. Three organizations using the
 same three tenant names concurrently is a test, not a claim. The braces are a Redis Cluster hash
 tag, which puts each organization on one shard —

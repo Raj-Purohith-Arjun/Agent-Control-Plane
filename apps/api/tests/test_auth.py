@@ -150,6 +150,7 @@ async def test_alg_none_token_returns_401() -> None:
     header = _b64({"alg": "none", "typ": "JWT"})
     payload = _b64(
         {
+            "aud": "acp-console",
             "sub": "tenant_a",
             "org_id": "org_1",
             "tenant_id": "tenant_a",
@@ -172,6 +173,7 @@ async def test_alg_none_token_returns_401() -> None:
 async def test_token_missing_exp_returns_401() -> None:
     token = jwt.encode(
         {
+            "aud": "acp-console",
             "sub": "tenant_a",
             "org_id": "org_1",
             "tenant_id": "tenant_a",
@@ -194,6 +196,7 @@ async def test_token_missing_exp_returns_401() -> None:
 async def test_token_with_unsafe_tenant_id_returns_401() -> None:
     token = jwt.encode(
         {
+            "aud": "acp-console",
             "sub": "acme:evil",
             "org_id": "org_1",
             "tenant_id": "acme:evil",

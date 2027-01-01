@@ -9,7 +9,10 @@ from contracts import keys
 BUILDERS: dict[str, Callable[..., str]] = {
     name: fn
     for name, fn in inspect.getmembers(keys, inspect.isfunction)
-    if name.endswith("_key") and fn.__module__ == keys.__name__
+    if name.endswith("_key")
+    and fn.__module__ == keys.__name__
+    # Has no tenant to read back; test_keys.py checks that parsing rejects it.
+    and name != "org_api_key"
 }
 
 

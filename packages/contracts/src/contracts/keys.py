@@ -1,7 +1,8 @@
 """Single source of truth for Redis key construction.
 
 Every Redis key in the platform MUST be built through this module, so each one is
-`acp:{<org_id>}:t:<tenant_id>:...` with both ids checked by `SafeId`. The braces are
+`acp:{<org_id>}:t:<tenant_id>:...` with both ids checked by `SafeId`. Only an
+organization's API keys have no tenant: they are `acp:{<org_id>}:api_key...`. The braces are
 literal: they are the Redis Cluster hash tag that keeps an organization's keys in
 one slot, which multi-key Lua scripts need (see ADR 0006).
 """
@@ -20,8 +21,12 @@ def _safe(value: str) -> str:
     return _SAFE_ID.validate_python(value)
 
 
+def _org_prefix(org_id: str) -> str:
+    return f"acp:{{{_safe(org_id)}}}"
+
+
 def _tenant_prefix(org_id: str, tenant_id: str) -> str:
-    return f"acp:{{{_safe(org_id)}}}:t:{_safe(tenant_id)}"
+    return f"{_org_prefix(org_id)}:t:{_safe(tenant_id)}"
 
 
 def parse_tenant_scope(key: str) -> tuple[str, str]:
@@ -103,3 +108,16 @@ def idempotency_key(org_id: str, tenant_id: str, key: str) -> str:
     hashes the client's Idempotency-Key header.
     """
     return f"{_tenant_prefix(org_id, tenant_id)}:idem:{_safe(key)}"
+
+
+def org_api_key(org_id: str, digest: str) -> str:
+    """Return the Redis hash key for an organization API key's record.
+
+    `digest` is the sha256 hexdigest of the full key, never the key itself.
+    """
+    return f"{_org_prefix(org_id)}:api_key:{_safe(digest)}"
+
+
+def org_api_key_index(org_id: str) -> str:
+    """Return the Redis hash key mapping an organization's key ids to digests."""
+    return f"{_org_prefix(org_id)}:api_keys"

@@ -16,6 +16,11 @@ EXPECTED_ROUTES: set[tuple[str, str]] = {
     ("GET", "/v1/runs/{run_id}/events"),
     ("GET", "/v1/runs/{run_id}/stream"),
     ("POST", "/v1/runs/{run_id}/replay"),
+    ("POST", "/v1/customers/{tenant_id}/runs"),
+    ("GET", "/v1/customers/{tenant_id}/runs"),
+    ("GET", "/v1/customers/{tenant_id}/runs/{run_id}"),
+    ("POST", "/v1/customers/{tenant_id}/runs/{run_id}/cancel"),
+    ("GET", "/v1/run"),
 }
 
 
