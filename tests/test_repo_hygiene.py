@@ -75,3 +75,48 @@ def test_web_declares_xyflow_react() -> None:
 
 def test_makefile_uses_uv_from_path() -> None:
     assert "~/.local/bin/uv" not in _read(ROOT / "Makefile")
+
+
+def _service(name: str) -> str:
+    block = re.search(
+        rf"^  {name}:\n((?:(?:    .*)?\n)+)", _read(COMPOSE), re.MULTILINE
+    )
+    assert block, f"service {name} not found in docker-compose.yml"
+    return block.group(1)
+
+
+def test_every_published_port_binds_to_loopback() -> None:
+    # Redis has no password, so a port open to the LAN exposes every tenant.
+    compose = _read(COMPOSE)
+    # Only the block form is parsed below, so refuse an inline list.
+    assert not re.search(r"^\s*ports:[ \t]*[^\s#]", compose, re.MULTILINE)
+    blocks = re.findall(r"^    ports:\n((?:      .*\n)+)", compose, re.MULTILINE)
+    entries = [line.strip() for block in blocks for line in block.splitlines()]
+    assert len(entries) >= 6
+    assert [e for e in entries if not e.startswith('- "127.0.0.1:')] == []
+
+
+def test_worker_receives_llm_settings() -> None:
+    worker = _service("worker")
+    names = ["LLM_PROVIDER", "LLM_MODEL", "LLM_SCRIPT"]
+    names += ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"]
+    missing = [n for n in names if f"      {n}: ${{{n}:-" not in worker]
+    assert missing == []
+
+
+def test_web_keeps_linux_packages_in_named_volumes() -> None:
+    web = _service("web")
+    declared = _read(COMPOSE).partition("\nvolumes:\n")[2]
+    for target in ("/workspace/apps/web/node_modules", "/pnpm-store"):
+        mount = re.search(rf"^      - ([a-z][\w-]*):{target}$", web, re.MULTILINE)
+        assert mount, f"{target} is not a named volume"
+        assert f"  {mount.group(1)}:" in declared
+    assert "pnpm_config_store_dir: /pnpm-store" in web
+
+
+def test_redis_and_api_have_healthchecks_that_gate_startup() -> None:
+    assert '["CMD", "redis-cli", "ping"]' in _service("redis")
+    assert "healthcheck:" in _service("api")
+    assert "/healthz" in _service("api")
+    for name in ("api", "worker"):
+        assert "redis:\n        condition: service_healthy" in _service(name), name

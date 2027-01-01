@@ -29,12 +29,14 @@ async def test_every_run_on_one_worker_gets_the_whole_script(
 ) -> None:
     tenants = ("acme", "globex", "initech")
     for tenant_id in tenants:
-        state = RunState(run_id="run_1", tenant_id=tenant_id)
+        state = RunState(run_id="run_1", org_id="org_1", tenant_id=tenant_id)
         await fake_redis.hset(  # type: ignore[misc]
-            keys.run_key(tenant_id, "run_1"),
+            keys.run_key("org_1", tenant_id, "run_1"),
             mapping={"state": state.model_dump_json(), "version": "0"},
         )
-        await fake_redis.xadd(keys.tenant_queue_key(tenant_id), {"run_id": "run_1"})
+        await fake_redis.xadd(
+            keys.tenant_queue_key("org_1", tenant_id), {"run_id": "run_1"}
+        )
 
     # Wired as in worker.main: a single client for the life of the worker.
     runner = AgentRunner(

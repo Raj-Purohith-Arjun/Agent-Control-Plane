@@ -65,6 +65,8 @@ Nothing can execute a run yet. Priority is one honest end-to-end slice, then dep
 - [x] Keys: `t:{tenant}:run:{run_id}` (hash), `:events` (stream), `t:{tenant}:queue` (stream), `t:{tenant}:lease:{run_id}`, `t:{tenant}:quota:{window}`, `t:{tenant}:idem:{key}`.
 - [x] Test: every public key function, over a generated set of tenant ids, starts with `t:{tenant_id}:`. Test: a `tenant_id` that could escape the prefix is rejected by `SafeId` (already enforced in `_types.py`).
 
+> Changed by RFC 001 (D1, D2): keys are now `acp:{<org_id>}:t:<tenant_id>:...`, because tenant names are unique only inside an organization. See ADR 0006.
+
 **Accept:** `grep -rn '"t:' --include=*.py` matches only `keys.py` and its test.
 
 ### S5 — auth + tenant context

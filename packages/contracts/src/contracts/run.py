@@ -24,6 +24,7 @@ class RunConfig(ContractModel):
 
 class RunState(ContractModel):
     run_id: SafeId
+    org_id: SafeId
     tenant_id: SafeId
     prompt: str | None = None
     status: RunStatus = RunStatus.QUEUED

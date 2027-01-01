@@ -48,6 +48,7 @@ describe("TelemetryConsole", () => {
   it("switches tenant, creates a run, streams SSE graph growth, and renders halt banner", async () => {
     const initialRun: RunState = {
       run_id: "run_console_1",
+      org_id: "demo",
       tenant_id: "globex",
       status: "queued",
       halt_reason: null,
@@ -127,5 +128,26 @@ describe("TelemetryConsole", () => {
     expect(screen.getByText(/250 \/ 1000/)).toBeTruthy();
     const jaegerLink = screen.getByRole("link", { name: /view in jaeger/i });
     expect(jaegerLink.getAttribute("href")).toContain("run_console_1");
+  });
+
+  it("loads runs with a pasted token when dev tokens are off", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      void init;
+      if (String(input).endsWith("/api/dev-tokens")) {
+        return new Response(null, { status: 404 });
+      }
+      return Response.json({ items: [], next_cursor: null });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<TelemetryConsole />);
+    fireEvent.change(screen.getByLabelText(/custom bearer token/i), {
+      target: { value: "pasted-token" },
+    });
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url]) => String(url).includes("/v1/runs?"));
+      expect(call?.[1]?.headers).toEqual({ Authorization: "Bearer pasted-token" });
+    });
   });
 });

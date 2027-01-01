@@ -47,8 +47,10 @@ async def test_only_one_of_many_workers_takes_over(
 
     workers = [worker(redis, clock, f"w{n}", llm, tool) for n in range(1, 6)]
     # Every worker has already seen the run as stalled when the first one acts.
-    await asyncio.gather(*(w.recovery._recover("acme", "run_1") for w in workers))
-    assert await redis.xlen(keys.tenant_queue_key("acme")) == 1
+    await asyncio.gather(
+        *(w.recovery._recover("org_1", "acme", "run_1") for w in workers)
+    )
+    assert await redis.xlen(keys.tenant_queue_key("org_1", "acme")) == 1
 
     results = await asyncio.gather(*(w.run_once() for w in workers))
     assert [r[1].status for r in results if r is not None] == [RunStatus.SUCCEEDED]
@@ -86,7 +88,7 @@ async def test_run_that_keeps_killing_workers_fails_after_the_limit(
 
     last = worker(redis, clock, "w9", llm, ChargeTool())
     assert await last.run_once() is None
-    state = await last.runner.leases.get_run("acme", "run_1")
+    state = await last.runner.leases.get_run("org_1", "acme", "run_1")
     assert (state.status, state.halt_reason) == (RunStatus.FAILED, HaltReason.ERROR)
     assert (await event_types(redis)).count("run.failed") == 1
 
@@ -118,11 +120,11 @@ async def test_finished_work_is_completed_without_asking_the_model_again(
     second = worker(redis, clock, "w2", llm, ChargeTool())
     await second.run_once()
 
-    state = await second.runner.leases.get_run("acme", "run_1")
+    state = await second.runner.leases.get_run("org_1", "acme", "run_1")
     assert state.status is RunStatus.SUCCEEDED
     assert llm.asked == []
     assert (await event_types(redis)).count("run.completed") == 1
-    assert await redis.zcard(keys.tenant_inflight_key("acme")) == 0
+    assert await redis.zcard(keys.tenant_inflight_key("org_1", "acme")) == 0
 
 
 async def test_time_spent_before_the_takeover_counts_towards_the_budget(

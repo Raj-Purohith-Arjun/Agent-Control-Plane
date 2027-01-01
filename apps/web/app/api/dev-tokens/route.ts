@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 
+const DEMO_ORG = "demo";
 const DEMO_TENANTS = ["acme", "globex", "initech"] as const;
 const DEFAULT_SCOPES = ["runs:read", "runs:write"];
 
@@ -18,6 +19,7 @@ function mintHs256(tenantId: string, secret: string, ttlSeconds = 86400): string
   const payload = b64url(
     JSON.stringify({
       sub: tenantId,
+      org_id: DEMO_ORG,
       tenant_id: tenantId,
       scopes: DEFAULT_SCOPES,
       iat: now,
@@ -32,6 +34,10 @@ function mintHs256(tenantId: string, secret: string, ttlSeconds = 86400): string
 }
 
 export async function GET() {
+  // Fail closed: anyone who reaches this route gets a working token for every demo tenant.
+  if (process.env.ENABLE_DEV_TOKENS !== "1" || process.env.NODE_ENV === "production") {
+    return new NextResponse(null, { status: 404 });
+  }
   const secret = (process.env.JWT_SECRET ?? "").trim();
   if (!secret) {
     return NextResponse.json(

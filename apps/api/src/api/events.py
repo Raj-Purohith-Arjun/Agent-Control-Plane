@@ -29,15 +29,19 @@ class EventStore:
 
     async def append_event(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         event_type: EventType,
         payload: dict[str, JsonValue] | None = None,
     ) -> Event:
-        return await self._appender.append_event(tenant_id, run_id, event_type, payload)
+        return await self._appender.append_event(
+            org_id, tenant_id, run_id, event_type, payload
+        )
 
     async def list_events(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         after_seq: int = 0,
@@ -46,7 +50,7 @@ class EventStore:
         min_id = f"({after_seq}-0" if after_seq > 0 else "-"
         rows = (
             await self.redis.xrange(
-                keys.run_events_key(tenant_id, run_id),
+                keys.run_events_key(org_id, tenant_id, run_id),
                 min=min_id,
                 max="+",
                 count=limit + 1,
@@ -63,12 +67,13 @@ class EventStore:
 
     async def stream_events(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         after_seq: int = 0,
         block_ms: int = 30000,
     ) -> AsyncIterator[Event]:
-        stream_key = keys.run_events_key(tenant_id, run_id)
+        stream_key = keys.run_events_key(org_id, tenant_id, run_id)
         min_id = f"({after_seq}-0" if after_seq > 0 else "-"
         last_seq = after_seq
 

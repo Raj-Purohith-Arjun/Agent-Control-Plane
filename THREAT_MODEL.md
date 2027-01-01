@@ -1,6 +1,6 @@
-# Threat Model — Sandbox, Tool Execution & Event Log
+# Threat Model — Sandbox, Tool Execution, Event Log & Organizations
 
-This document scopes the security boundaries of `apps/sandbox`, the worker tool layer and the replay event log honestly.
+This document scopes the security boundaries of `apps/sandbox`, the worker tool layer, the replay event log and organization isolation honestly.
 
 ## 1. What the sandbox boundary stops
 
@@ -48,3 +48,11 @@ Each event stores `event_hash = SHA-256(seq, type, canonical payload, prev_hash)
 - **Not covered by the hash:** `ts`, `run_id` and `tenant_id`. A changed but valid timestamp is not detected.
 
 The chain detects corruption and edits that don't recompute hashes. It is **not** proof of authenticity against an attacker who can write to Redis. See [ADR 0005](docs/adr/0005-unkeyed-event-hash-chain.md) for why this is accepted and how to upgrade it.
+
+## 7. Cross-organization isolation
+
+| Threat | Control | Not covered |
+| --- | --- | --- |
+| A caller in one organization reads, lists, streams, replays or cancels a run of another, for example by using the same `tenant_id` or a known `run_id` | `org_id` comes only from a required, signed JWT claim, and a token without a valid one gets 401. Every Redis key starts with `acp:{<org_id>}:t:<tenant_id>:`, so the other organization's run is not found and returns 404, which does not reveal that it exists | Anyone holding `JWT_SECRET` can mint a token for any organization, and anyone with Redis access can read all of them. `write_file` uses one workspace directory per worker, so runs of any tenant or organization that write the same path overwrite each other's file |
+
+See [ADR 0006](docs/adr/0006-organization-level-and-hash-tagged-keyspace.md) for the key format. `apps/worker/tests/test_org_isolation.py` checks this with three organizations that use the same tenant names.

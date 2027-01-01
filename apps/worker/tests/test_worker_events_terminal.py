@@ -31,14 +31,14 @@ async def test_append_after_terminal_event_rejected(
     payload: dict[str, JsonValue] | None,
 ) -> None:
     store = WorkerEventStore(fake_redis)
-    await store.append_event("acme", "run_1", "run.queued")
-    await store.append_event("acme", "run_1", terminal_type, payload)
+    await store.append_event("org_1", "acme", "run_1", "run.queued")
+    await store.append_event("org_1", "acme", "run_1", terminal_type, payload)
 
-    stream_key = keys.run_events_key("acme", "run_1")
+    stream_key = keys.run_events_key("org_1", "acme", "run_1")
     before = await fake_redis.xrange(stream_key, "-", "+")
 
     with pytest.raises(EventStreamClosedError):
-        await store.append_event("acme", "run_1", "step.started", {"step": 1})
+        await store.append_event("org_1", "acme", "run_1", "step.started", {"step": 1})
 
     after = await fake_redis.xrange(stream_key, "-", "+")
     assert after == before

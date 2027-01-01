@@ -95,6 +95,7 @@ async def test_sandbox_never_passes_secrets_and_degrades_gracefully(
     tr = await execute_tool(
         fake_redis,  # type: ignore[arg-type]
         {tool.name: tool},
+        org_id="org_1",
         tenant_id="acme",
         run_id="run_1",
         step=1,
@@ -105,12 +106,14 @@ async def test_sandbox_never_passes_secrets_and_degrades_gracefully(
     assert "sandbox unavailable" in tr.error
 
     # Full AgentRunner run still completes with RunStatus.SUCCEEDED
-    state = RunState(run_id="run_1", tenant_id="acme")
+    state = RunState(run_id="run_1", org_id="org_1", tenant_id="acme")
     await fake_redis.hset(  # type: ignore[misc]
-        keys.run_key("acme", "run_1"),
+        keys.run_key("org_1", "acme", "run_1"),
         mapping={"state": state.model_dump_json(), "version": "0"},
     )
-    await WorkerEventStore(fake_redis).append_event("acme", "run_1", "run.queued")  # type: ignore[arg-type]
+    await WorkerEventStore(fake_redis).append_event(
+        "org_1", "acme", "run_1", "run.queued"
+    )  # type: ignore[arg-type]
 
     llm = ScriptedLLM(
         [
@@ -135,9 +138,11 @@ async def test_sandbox_never_passes_secrets_and_degrades_gracefully(
         ]
     )
     runner = AgentRunner(fake_redis, llm=llm, tools=[tool])  # type: ignore[arg-type]
-    final = await runner.run("acme", "run_1", worker_id="w1", prompt="run code")
+    final = await runner.run(
+        "org_1", "acme", "run_1", worker_id="w1", prompt="run code"
+    )
     assert final.status is RunStatus.SUCCEEDED
-    events = await WorkerEventStore(fake_redis).list_events("acme", "run_1")  # type: ignore[arg-type]
+    events = await WorkerEventStore(fake_redis).list_events("org_1", "acme", "run_1")  # type: ignore[arg-type]
     assert "tool.error" in [e.type for e in events]
 
 

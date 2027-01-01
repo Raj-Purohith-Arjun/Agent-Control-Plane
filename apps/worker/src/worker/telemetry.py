@@ -34,6 +34,7 @@ ATTR_TOOL_NAME = "gen_ai.tool.name"
 ATTR_TOOL_CALL_ID = "gen_ai.tool.call.id"
 
 # Multi-tenant control-plane + core stable attributes
+ATTR_ORG_ID = "org_id"
 ATTR_TENANT_ID = "tenant_id"
 ATTR_RUN_ID = "run_id"
 ATTR_ERROR_TYPE = "error.type"
@@ -128,10 +129,13 @@ class RunTelemetry:
         )
 
     @contextmanager
-    def invoke_agent_span(self, *, tenant_id: str, run_id: str) -> Iterator[Span]:
+    def invoke_agent_span(
+        self, *, org_id: str, tenant_id: str, run_id: str
+    ) -> Iterator[Span]:
         attrs = {
             ATTR_OPERATION_NAME: "invoke_agent",
             ATTR_AGENT_NAME: self.agent_name,
+            ATTR_ORG_ID: org_id,
             ATTR_TENANT_ID: tenant_id,
             ATTR_RUN_ID: run_id,
         }
@@ -141,10 +145,11 @@ class RunTelemetry:
             yield span
 
     @contextmanager
-    def chat_span(self, *, tenant_id: str, run_id: str) -> Iterator[Span]:
+    def chat_span(self, *, org_id: str, tenant_id: str, run_id: str) -> Iterator[Span]:
         attrs = {
             ATTR_OPERATION_NAME: "chat",
             ATTR_REQUEST_MODEL: self.model_name,
+            ATTR_ORG_ID: org_id,
             ATTR_TENANT_ID: tenant_id,
             ATTR_RUN_ID: run_id,
         }
@@ -155,12 +160,13 @@ class RunTelemetry:
 
     @contextmanager
     def tool_span(
-        self, *, tenant_id: str, run_id: str, tool_name: str, call_id: str
+        self, *, org_id: str, tenant_id: str, run_id: str, tool_name: str, call_id: str
     ) -> Iterator[Span]:
         attrs = {
             ATTR_OPERATION_NAME: "execute_tool",
             ATTR_TOOL_NAME: tool_name,
             ATTR_TOOL_CALL_ID: call_id,
+            ATTR_ORG_ID: org_id,
             ATTR_TENANT_ID: tenant_id,
             ATTR_RUN_ID: run_id,
         }
@@ -169,11 +175,13 @@ class RunTelemetry:
         ) as span:
             yield span
 
-    def record_duration(self, seconds: float, *, tenant_id: str) -> None:
-        self._duration.record(max(0.0, seconds), {ATTR_TENANT_ID: tenant_id})
+    def record_duration(self, seconds: float, *, org_id: str, tenant_id: str) -> None:
+        self._duration.record(
+            max(0.0, seconds), {ATTR_ORG_ID: org_id, ATTR_TENANT_ID: tenant_id}
+        )
 
-    def record_inference_call(self, *, tenant_id: str) -> None:
-        self._inference_calls.add(1, {ATTR_TENANT_ID: tenant_id})
+    def record_inference_call(self, *, org_id: str, tenant_id: str) -> None:
+        self._inference_calls.add(1, {ATTR_ORG_ID: org_id, ATTR_TENANT_ID: tenant_id})
 
-    def record_tool_call(self, *, tenant_id: str) -> None:
-        self._tool_calls.add(1, {ATTR_TENANT_ID: tenant_id})
+    def record_tool_call(self, *, org_id: str, tenant_id: str) -> None:
+        self._tool_calls.add(1, {ATTR_ORG_ID: org_id, ATTR_TENANT_ID: tenant_id})

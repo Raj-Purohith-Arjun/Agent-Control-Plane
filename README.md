@@ -70,10 +70,13 @@ flowchart LR
 
 ## What it guarantees
 
-**Tenant isolation.** Every Redis key is built in one module and prefixed `t:{tenant_id}:`;
-a test greps the codebase to keep it that way. Reading another tenant's run returns 404,
-not 403, so existence does not leak. Three tenants running concurrently is a test, not a
-claim.
+**Tenant isolation.** An organization has customers (`tenant_id`), and customers have runs. Every
+Redis key is built in one module as `acp:{<org_id>}:t:<tenant_id>:...`; a test greps the codebase
+to keep it that way. Both ids come from the signed token. Reading another tenant's or
+organization's run returns 404, not 403, so existence does not leak. Three organizations using the
+same three tenant names concurrently is a test, not a claim. The braces are a Redis Cluster hash
+tag, which puts each organization on one shard —
+[ADR 0006](docs/adr/0006-organization-level-and-hash-tagged-keyspace.md) covers that trade-off.
 
 **Budgets that actually stop a run.** Steps, wall-clock, tokens and repeated-action loops
 are each enforced, and each terminal state records which limit was hit. Every halt reason
@@ -149,6 +152,14 @@ background workers, so `RUN_WORKER_IN_PROCESS=1` runs the scheduler as an asynci
 inside the API and wakes on an in-process event rather than polling Redis (Upstash allows
 500k commands a month). And there is no Docker socket, so the hosted demo exercises the
 control plane only. Codespaces can run the full Compose stack.
+
+The hosted console does not hand out tokens. `/api/dev-tokens` answers only when
+`ENABLE_DEV_TOKENS=1` and `NODE_ENV` is not `production`, and returns 404 otherwise; Compose
+sets the flag for local development. Leave it unset on any deployment, and paste a token into
+the console's token field instead. `scripts/dev_token.py` mints one when run with the
+deployment's `JWT_SECRET`.
+
+Compose publishes every port on `127.0.0.1` only, so nothing is reachable from your network.
 
 ## Development
 

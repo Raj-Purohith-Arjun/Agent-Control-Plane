@@ -34,6 +34,7 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 
 def _auth(tenant_id: str) -> dict[str, str]:
     token = mint_token(
+        org_id="org_1",
         tenant_id=tenant_id,
         scopes=["runs:read", "runs:write"],
         secret=SECRET,
@@ -66,7 +67,7 @@ async def test_tokens_per_hour_quota_returns_429_with_retry_after(
     monkeypatch.setenv("MAX_RUNS_PER_HOUR", "100")
     monkeypatch.setenv("MAX_TOKENS_PER_HOUR", "500")
     win = tokens_window(datetime.now(UTC))
-    await fake_redis.set(keys.quota_key("acme", win), "500", ex=3600)
+    await fake_redis.set(keys.quota_key("org_1", "acme", win), "500", ex=3600)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"

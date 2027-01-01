@@ -41,6 +41,7 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 
 def _auth(tenant_id: str) -> dict[str, str]:
     token = mint_token(
+        org_id="org_1",
         tenant_id=tenant_id,
         scopes=["runs:read", "runs:write"],
         secret=SECRET,
@@ -96,9 +97,9 @@ async def test_demo_run_ttl_sets_expiration_on_redis_keys(
                 break
             await asyncio.sleep(0.05)
 
-        assert await fake_redis.ttl(keys.run_key("acme", run_id)) > 0
-        assert await fake_redis.ttl(keys.run_events_key("acme", run_id)) > 0
-        assert await fake_redis.ttl(keys.checkpoint_key("acme", run_id)) > 0
+        assert await fake_redis.ttl(keys.run_key("org_1", "acme", run_id)) > 0
+        assert await fake_redis.ttl(keys.run_events_key("org_1", "acme", run_id)) > 0
+        assert await fake_redis.ttl(keys.checkpoint_key("org_1", "acme", run_id)) > 0
 
 
 def test_devcontainer_json_is_valid() -> None:

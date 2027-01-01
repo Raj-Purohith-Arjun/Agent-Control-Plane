@@ -76,12 +76,12 @@ class QuotaEnforcer:
         self.limits = limits or QuotaLimits()
 
     async def check_and_consume_run(
-        self, tenant_id: str, *, now: datetime | None = None
+        self, org_id: str, tenant_id: str, *, now: datetime | None = None
     ) -> None:
         """Check token + run quotas and atomically increment runs-per-hour."""
         dt = now or utc_now()
-        runs_key = keys.quota_key(tenant_id, runs_window(dt))
-        tokens_key = keys.quota_key(tenant_id, tokens_window(dt))
+        runs_key = keys.quota_key(org_id, tenant_id, runs_window(dt))
+        tokens_key = keys.quota_key(org_id, tenant_id, tokens_window(dt))
         retry_after = seconds_until_next_hour(dt)
         ttl_seconds = retry_after + 60
 
@@ -102,7 +102,9 @@ class QuotaEnforcer:
         if result == 1:
             raise QuotaExceededError("hourly run quota exceeded", retry_after)
 
-    async def refund_run(self, tenant_id: str, *, now: datetime | None = None) -> None:
+    async def refund_run(
+        self, org_id: str, tenant_id: str, *, now: datetime | None = None
+    ) -> None:
         """Decrement runs-per-hour after a concurrent idempotent replay."""
-        runs_key = keys.quota_key(tenant_id, runs_window(now))
+        runs_key = keys.quota_key(org_id, tenant_id, runs_window(now))
         await self.redis.eval(_REFUND_RUN_SCRIPT, 1, runs_key)  # type: ignore[misc]

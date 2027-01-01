@@ -4,7 +4,7 @@ Thank you for contributing to `multi-tenant-agent-platform-telemetry-console`.
 
 ## Read First
 
-1. Read [AGENTS.md](AGENTS.md) — it is the single source of truth for architectural boundaries, hard rules (300-line file cap, `t:{tenant_id}:` keyspace, `extra="forbid"` Pydantic models, `404` cross-tenant invariant), and dependency policy.
+1. Read [AGENTS.md](AGENTS.md) — it is the single source of truth for architectural boundaries, hard rules (300-line file cap, `acp:{<org_id>}:t:<tenant_id>:` keyspace, `extra="forbid"` Pydantic models, `404` cross-tenant invariant), and dependency policy.
 2. Read [PLAN.md](PLAN.md) to see the current roadmap and step scope.
 
 ## Local Setup

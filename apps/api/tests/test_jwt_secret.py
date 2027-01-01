@@ -45,7 +45,9 @@ async def test_request_is_refused_when_secret_is_weak(
 ) -> None:
     # Covers servers that run without lifespan events.
     monkeypatch.setenv("JWT_SECRET", "short-secret")
-    token = mint_token(tenant_id="acme", scopes=["runs:read"], secret="y" * 32)
+    token = mint_token(
+        org_id="org_1", tenant_id="acme", scopes=["runs:read"], secret="y" * 32
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:

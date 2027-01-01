@@ -7,6 +7,7 @@ import time
 import jwt
 from contracts import validate_jwt_secret
 
+DEMO_ORG = "demo"
 DEMO_TENANTS = ("acme", "globex", "initech")
 DEFAULT_SCOPES = ["runs:read", "runs:write"]
 
@@ -15,6 +16,7 @@ def mint_hs256(tenant_id: str, secret: str, ttl_s: int = 86400) -> str:
     now = int(time.time())
     payload = {
         "sub": tenant_id,
+        "org_id": DEMO_ORG,
         "tenant_id": tenant_id,
         "scopes": DEFAULT_SCOPES,
         "iat": now,

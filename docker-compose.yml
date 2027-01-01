@@ -4,7 +4,12 @@ services:
   redis:
     image: redis:8@sha256:718f745deb7dfefeac6eed7041fc7ec9476b50e61b247932682457c41adafa0e
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   api:
     build:
@@ -19,9 +24,20 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
     command: ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      # The slim image has no curl. urlopen raises on the 503 /healthz sends without Redis.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 10
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   worker:
     build:
@@ -31,21 +47,34 @@ services:
         PACKAGE: worker
     environment:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      # Empty LLM_PROVIDER means scripted. Keys come from .env and are never defaulted.
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_MODEL: ${LLM_MODEL:-}
       LLM_SCRIPT: ${LLM_SCRIPT:-tool_use_demo}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-agent-worker}
     command: ["worker"]
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   web:
     image: node:24-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
     working_dir: /workspace/apps/web
     volumes:
       - ./:/workspace
+      # Linux packages stay in Docker, never in the host checkout.
+      - web_node_modules:/workspace/apps/web/node_modules
+      - pnpm_store:/pnpm-store
     environment:
       CI: "true"
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      pnpm_config_store_dir: /pnpm-store
+      # Local development only: lets the console mint demo tenant tokens.
+      ENABLE_DEV_TOKENS: "1"
       JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET in .env, see .env.example}"
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
       NEXT_PUBLIC_JAEGER_URL: ${NEXT_PUBLIC_JAEGER_URL:-http://localhost:16686}
@@ -53,13 +82,17 @@ services:
       sh -c "corepack pnpm install --frozen-lockfile &&
       corepack pnpm dev --hostname 0.0.0.0 --port 3000"
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - api
 
   jaeger:
     image: jaegertracing/all-in-one:1.68.0@sha256:6279882637ae03e70f519965d2ba5ca84cb785f4baf4f0d7237e827a37c33a42
     ports:
-      - "16686:16686"
-      - "4317:4317"
-      - "4318:4318"
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+
+volumes:
+  web_node_modules:
+  pnpm_store:

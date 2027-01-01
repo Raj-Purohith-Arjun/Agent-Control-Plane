@@ -52,6 +52,7 @@ _LOST_RUN_ERRORS = (
 
 async def record_token_quota(
     redis: Redis,
+    org_id: str,
     tenant_id: str,
     tokens: int,
     *,
@@ -61,7 +62,7 @@ async def record_token_quota(
     if tokens <= 0:
         return
     hour = (now or utc_now()).strftime("%Y%m%d%H")
-    quota_key = keys.quota_key(tenant_id, f"tokens_{hour}")
+    quota_key = keys.quota_key(org_id, tenant_id, f"tokens_{hour}")
     await redis.eval(  # type: ignore[misc]
         _RECORD_TOKENS_SCRIPT, 1, quota_key, str(tokens), "3660"
     )
@@ -98,15 +99,15 @@ class RoundRobinScheduler:
             clock=clock,
         )
         self._next_sweep_at = 0.0
-        self._last_tenant: str | None = None
+        self._last_tenant: tuple[str, str] | None = None
 
-    async def discover_tenants(self) -> list[str]:
-        """Return sorted tenant IDs that currently have non-empty run queues."""
+    async def discover_tenants(self) -> list[tuple[str, str]]:
+        """Return sorted (org_id, tenant_id) pairs that have non-empty run queues."""
         tenants = await scan_tenants(self.redis, keys.tenant_queue_scan_pattern())
-        return [t for t in tenants if await self.redis.xlen(keys.tenant_queue_key(t))]
+        return [t for t in tenants if await self.redis.xlen(keys.tenant_queue_key(*t))]
 
-    async def claim_next(self) -> tuple[str, str] | None:
-        """Claim one queued run_id using rotating round-robin across tenants."""
+    async def claim_next(self) -> tuple[str, str, str] | None:
+        """Claim a queued (org_id, tenant_id, run_id), round-robin across tenants."""
         tenants = await self.discover_tenants()
         if not tenants:
             return None
@@ -118,8 +119,8 @@ class RoundRobinScheduler:
         )
         for offset in range(len(tenants)):
             idx = (start + offset) % len(tenants)
-            tenant_id = tenants[idx]
-            qkey = keys.tenant_queue_key(tenant_id)
+            org_id, tenant_id = tenants[idx]
+            qkey = keys.tenant_queue_key(org_id, tenant_id)
             entries = await self.redis.xrange(qkey, min="-", max="+", count=1)
             if not entries:
                 continue
@@ -135,19 +136,21 @@ class RoundRobinScheduler:
                     _CLAIM_QUEUED_SCRIPT,
                     2,
                     qkey,
-                    keys.tenant_inflight_key(tenant_id),
+                    keys.tenant_inflight_key(org_id, tenant_id),
                     str(entry_id),
                     run_id,
                     str(stalled_after_ms),
                 ),
             )
             if claimed:
-                self._last_tenant = tenant_id
-                return tenant_id, run_id
+                self._last_tenant = (org_id, tenant_id)
+                return org_id, tenant_id, run_id
         return None
 
-    async def _resolve_prompt(self, tenant_id: str, run_id: str) -> str:
-        raw_state = await self.redis.hget(keys.run_key(tenant_id, run_id), "state")  # type: ignore[misc]
+    async def _resolve_prompt(self, org_id: str, tenant_id: str, run_id: str) -> str:
+        raw_state = await self.redis.hget(  # type: ignore[misc]
+            keys.run_key(org_id, tenant_id, run_id), "state"
+        )
         if raw_state is None:
             return self.default_prompt
         persisted = RunState.model_validate_json(raw_state)
@@ -159,10 +162,11 @@ class RoundRobinScheduler:
             self._next_sweep_at = self.clock() + self.sweep_interval_s
             await self.recovery.sweep()
         while (claimed := await self.claim_next()) is not None:
-            tenant_id, run_id = claimed
-            prompt = await self._resolve_prompt(tenant_id, run_id)
+            org_id, tenant_id, run_id = claimed
+            prompt = await self._resolve_prompt(org_id, tenant_id, run_id)
             try:
                 state = await self.runner.run(
+                    org_id,
                     tenant_id,
                     run_id,
                     worker_id=self.worker_id,
@@ -173,11 +177,12 @@ class RoundRobinScheduler:
                 log_event(
                     "run.abandoned",
                     run_id=run_id,
+                    org_id=org_id,
                     tenant_id=tenant_id,
                     reason=type(exc).__name__,
                 )
                 continue
-            await self.redis.zrem(keys.tenant_inflight_key(tenant_id), run_id)
+            await self.redis.zrem(keys.tenant_inflight_key(org_id, tenant_id), run_id)
             return tenant_id, state
         return None
 

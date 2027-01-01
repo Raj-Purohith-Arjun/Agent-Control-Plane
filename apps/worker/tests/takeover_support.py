@@ -84,13 +84,15 @@ class Clock:
 
 
 async def queue_run(redis: FakeRedis, config: RunConfig | None = None) -> None:
-    state = RunState(run_id="run_1", tenant_id="acme", config=config or RunConfig())
+    state = RunState(
+        run_id="run_1", org_id="org_1", tenant_id="acme", config=config or RunConfig()
+    )
     await redis.hset(  # type: ignore[misc]
-        keys.run_key("acme", "run_1"),
+        keys.run_key("org_1", "acme", "run_1"),
         mapping={"state": state.model_dump_json(), "version": "0"},
     )
-    await redis.xadd(keys.tenant_queue_key("acme"), {"run_id": "run_1"})
-    await WorkerEventStore(redis).append_event("acme", "run_1", "run.queued")
+    await redis.xadd(keys.tenant_queue_key("org_1", "acme"), {"run_id": "run_1"})
+    await WorkerEventStore(redis).append_event("org_1", "acme", "run_1", "run.queued")
 
 
 def worker(
@@ -104,12 +106,12 @@ async def dies(redis: FakeRedis, clock: Clock, work: Awaitable[object]) -> None:
     """Run a worker to its death, then let its lease expire."""
     with pytest.raises(KilledError):
         await work
-    await redis.delete(keys.lease_key("acme", "run_1"))
+    await redis.delete(keys.lease_key("org_1", "acme", "run_1"))
     clock.now += 31
 
 
 async def event_types(redis: FakeRedis) -> list[str]:
-    events = await WorkerEventStore(redis).list_events("acme", "run_1")
+    events = await WorkerEventStore(redis).list_events("org_1", "acme", "run_1")
     return [event.type for event in events]
 
 

@@ -31,13 +31,15 @@ def notify_run_queued() -> None:
         _run_queued_event.set()
 
 
-async def apply_demo_ttl(redis: Redis, tenant_id: str, run_id: str, ttl_s: int) -> None:
+async def apply_demo_ttl(
+    redis: Redis, org_id: str, tenant_id: str, run_id: str, ttl_s: int
+) -> None:
     """Apply short retention TTL to demo run keys to stay within free-tier RAM."""
     if ttl_s <= 0:
         return
-    await redis.expire(keys.run_key(tenant_id, run_id), ttl_s)
-    await redis.expire(keys.run_events_key(tenant_id, run_id), ttl_s)
-    await redis.expire(keys.checkpoint_key(tenant_id, run_id), ttl_s)
+    await redis.expire(keys.run_key(org_id, tenant_id, run_id), ttl_s)
+    await redis.expire(keys.run_events_key(org_id, tenant_id, run_id), ttl_s)
+    await redis.expire(keys.checkpoint_key(org_id, tenant_id, run_id), ttl_s)
 
 
 async def _wait_for_work_or_stop(
@@ -96,7 +98,9 @@ async def run_in_process_worker(
                     break
                 tenant_id, state = item
                 if demo_ttl_s > 0:
-                    await apply_demo_ttl(redis, tenant_id, state.run_id, demo_ttl_s)
+                    await apply_demo_ttl(
+                        redis, state.org_id, tenant_id, state.run_id, demo_ttl_s
+                    )
             if stop_event.is_set() or work_event.is_set():
                 continue
             await _wait_for_work_or_stop(work_event, stop_event, fallback_interval_s)
