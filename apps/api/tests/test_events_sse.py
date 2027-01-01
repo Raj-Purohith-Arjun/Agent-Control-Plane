@@ -35,6 +35,7 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 
 def _auth(tenant_id: str, scopes: list[str] | None = None) -> dict[str, str]:
     token = mint_token(
+        org_id="org_1",
         tenant_id=tenant_id,
         scopes=["runs:read", "runs:write"] if scopes is None else scopes,
         secret=SECRET,
@@ -106,7 +107,9 @@ async def test_list_events_paginates_without_gaps_or_duplicates(
 
         store = EventStore(fake_redis)  # type: ignore[arg-type]
         for step in range(1, 5):
-            await store.append_event("acme", run_id, "step.started", {"step": step})
+            await store.append_event(
+                "org_1", "acme", run_id, "step.started", {"step": step}
+            )
 
         p1 = await client.get(
             f"/v1/runs/{run_id}/events?limit=2", headers=_auth("acme")
@@ -175,11 +178,11 @@ async def test_sse_resumes_losslessly_with_last_event_id(
         run_id = created.json()["run_id"]
 
         store = EventStore(fake_redis)  # type: ignore[arg-type]
-        await store.append_event("acme", run_id, "run.started")
-        await store.append_event("acme", run_id, "step.started", {"step": 1})
-        await store.append_event("acme", run_id, "llm.request", {"step": 1})
-        await store.append_event("acme", run_id, "llm.response", {"step": 1})
-        await store.append_event("acme", run_id, "run.completed")
+        await store.append_event("org_1", "acme", run_id, "run.started")
+        await store.append_event("org_1", "acme", run_id, "step.started", {"step": 1})
+        await store.append_event("org_1", "acme", run_id, "llm.request", {"step": 1})
+        await store.append_event("org_1", "acme", run_id, "llm.response", {"step": 1})
+        await store.append_event("org_1", "acme", run_id, "run.completed")
 
         first_three_lines: list[str] = []
         async with client.stream(
@@ -224,9 +227,11 @@ async def test_sse_live_blocking_xread_receives_new_events_and_closes(
 
         async def emit_later() -> None:
             await asyncio.sleep(0.05)
-            await store.append_event("acme", run_id, "step.started", {"step": 1})
+            await store.append_event(
+                "org_1", "acme", run_id, "step.started", {"step": 1}
+            )
             await asyncio.sleep(0.02)
-            await store.append_event("acme", run_id, "run.completed")
+            await store.append_event("org_1", "acme", run_id, "run.completed")
 
         emitter = asyncio.create_task(emit_later())
         try:
@@ -246,4 +251,4 @@ async def test_sse_live_blocking_xread_receives_new_events_and_closes(
         "run.completed",
     ]
     assert json.loads(frames[1][2].model_dump_json())["payload"] == {"step": 1}
-    assert await fake_redis.xlen(keys.run_events_key("acme", run_id)) == 3
+    assert await fake_redis.xlen(keys.run_events_key("org_1", "acme", run_id)) == 3

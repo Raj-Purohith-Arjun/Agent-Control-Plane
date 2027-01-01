@@ -25,9 +25,9 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 async def _seed_run(
     redis: fakeredis.aioredis.FakeRedis, tenant_id: str, run_id: str
 ) -> RunState:
-    state = RunState(run_id=run_id, tenant_id=tenant_id)
+    state = RunState(run_id=run_id, org_id="org_1", tenant_id=tenant_id)
     await redis.hset(  # type: ignore[misc]
-        keys.run_key(tenant_id, run_id),
+        keys.run_key("org_1", tenant_id, run_id),
         mapping={"state": state.model_dump_json(), "version": str(state.version)},
     )
     return state
@@ -39,8 +39,8 @@ async def test_two_workers_race_to_claim_run(
     mgr = LeaseManager(fake_redis)  # type: ignore[arg-type]
 
     r1, r2 = await asyncio.gather(
-        mgr.claim_run("acme", "run_1", worker_id="w1", ttl_ms=5000),
-        mgr.claim_run("acme", "run_1", worker_id="w2", ttl_ms=5000),
+        mgr.claim_run("org_1", "acme", "run_1", worker_id="w1", ttl_ms=5000),
+        mgr.claim_run("org_1", "acme", "run_1", worker_id="w2", ttl_ms=5000),
     )
     winners = [r for r in (r1, r2) if r is not None]
     losers = [r for r in (r1, r2) if r is None]
@@ -55,34 +55,34 @@ async def test_heartbeat_renews_ttl_and_refuses_after_loss(
     fake_redis: fakeredis.aioredis.FakeRedis,
 ) -> None:
     mgr = LeaseManager(fake_redis)  # type: ignore[arg-type]
-    lease1 = await mgr.claim_run("acme", "run_1", worker_id="w1", ttl_ms=40)
+    lease1 = await mgr.claim_run("org_1", "acme", "run_1", worker_id="w1", ttl_ms=40)
     assert lease1 is not None
 
     assert await mgr.renew_lease(lease1, ttl_ms=500) is True
-    ttl = await fake_redis.pttl(keys.lease_key("acme", "run_1"))
+    ttl = await fake_redis.pttl(keys.lease_key("org_1", "acme", "run_1"))
     assert ttl > 100
 
     # Simulate expiry and re-claim by another worker
-    await fake_redis.delete(keys.lease_key("acme", "run_1"))
-    lease2 = await mgr.claim_run("acme", "run_1", worker_id="w2", ttl_ms=500)
+    await fake_redis.delete(keys.lease_key("org_1", "acme", "run_1"))
+    lease2 = await mgr.claim_run("org_1", "acme", "run_1", worker_id="w2", ttl_ms=500)
     assert lease2 is not None
 
     assert await mgr.renew_lease(lease1, ttl_ms=500) is False
     assert await mgr.release_lease(lease1) is False
-    assert await fake_redis.get(keys.lease_key("acme", "run_1")) == "w2"
+    assert await fake_redis.get(keys.lease_key("org_1", "acme", "run_1")) == "w2"
 
 
 async def test_expiry_makes_run_claimable_with_higher_fence_token(
     fake_redis: fakeredis.aioredis.FakeRedis,
 ) -> None:
     mgr = LeaseManager(fake_redis)  # type: ignore[arg-type]
-    lease1 = await mgr.claim_run("acme", "run_1", worker_id="w1", ttl_ms=30)
+    lease1 = await mgr.claim_run("org_1", "acme", "run_1", worker_id="w1", ttl_ms=30)
     assert lease1 is not None
     assert lease1.fence_token == 1
 
     await asyncio.sleep(0.05)
 
-    lease2 = await mgr.claim_run("acme", "run_1", worker_id="w2", ttl_ms=500)
+    lease2 = await mgr.claim_run("org_1", "acme", "run_1", worker_id="w2", ttl_ms=500)
     assert lease2 is not None
     assert lease2.worker_id == "w2"
     assert lease2.fence_token == 2
@@ -95,13 +95,13 @@ async def test_stalled_worker_wakeup_rejected_by_fencing_token(
     mgr = LeaseManager(fake_redis)  # type: ignore[arg-type]
     initial = await _seed_run(fake_redis, "acme", "run_1")
 
-    lease1 = await mgr.claim_run("acme", "run_1", worker_id="w1", ttl_ms=30)
+    lease1 = await mgr.claim_run("org_1", "acme", "run_1", worker_id="w1", ttl_ms=30)
     assert lease1 is not None
     assert lease1.fence_token == 1
 
     # Worker 1 stalls; lease expires; Worker 2 claims (fence=2) without writing state yet
     await asyncio.sleep(0.05)
-    lease2 = await mgr.claim_run("acme", "run_1", worker_id="w2", ttl_ms=500)
+    lease2 = await mgr.claim_run("org_1", "acme", "run_1", worker_id="w2", ttl_ms=500)
     assert lease2 is not None
     assert lease2.fence_token == 2
 
@@ -116,7 +116,7 @@ async def test_stalled_worker_wakeup_rejected_by_fencing_token(
         )
 
     # State in Redis must be untouched
-    raw = await fake_redis.hget(keys.run_key("acme", "run_1"), "state")  # type: ignore[misc]
+    raw = await fake_redis.hget(keys.run_key("org_1", "acme", "run_1"), "state")  # type: ignore[misc]
     assert raw is not None
     persisted = RunState.model_validate_json(raw)
     assert persisted.version == 0
@@ -130,8 +130,12 @@ async def test_stale_version_and_missing_run_and_tenant_isolation(
     mgr = LeaseManager(fake_redis)  # type: ignore[arg-type]
     await _seed_run(fake_redis, "acme", "run_1")
 
-    lease_acme = await mgr.claim_run("acme", "run_1", worker_id="w1", ttl_ms=500)
-    lease_globex = await mgr.claim_run("globex", "run_1", worker_id="w2", ttl_ms=500)
+    lease_acme = await mgr.claim_run(
+        "org_1", "acme", "run_1", worker_id="w1", ttl_ms=500
+    )
+    lease_globex = await mgr.claim_run(
+        "org_1", "globex", "run_1", worker_id="w2", ttl_ms=500
+    )
     assert lease_acme is not None
     assert lease_globex is not None
     assert lease_acme.fence_token == 1

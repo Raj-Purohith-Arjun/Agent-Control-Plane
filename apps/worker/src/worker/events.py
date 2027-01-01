@@ -78,13 +78,14 @@ def _row_to_event(tenant_id: str, run_id: str, fields: Mapping[Any, Any]) -> Eve
 
 
 class WorkerEventStore:
-    """Appends monotonic 1-based events to t:{tenant}:run:{run_id}:events."""
+    """Appends monotonic 1-based events to a run's event stream."""
 
     def __init__(self, redis: Redis) -> None:
         self.redis = redis
 
     async def append_event(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         event_type: EventType,
@@ -93,7 +94,7 @@ class WorkerEventStore:
         ts = utc_now()
         body = {} if payload is None else payload
         canonical = canonical_json(body)
-        stream_key = keys.run_events_key(tenant_id, run_id)
+        stream_key = keys.run_events_key(org_id, tenant_id, run_id)
 
         for _ in range(5):
             last = await self.redis.xrevrange(stream_key, "+", "-", count=1)
@@ -137,9 +138,13 @@ class WorkerEventStore:
                 )
         raise RuntimeError(f"failed to append event to {stream_key} after retries")
 
-    async def list_events(self, tenant_id: str, run_id: str) -> list[Event]:
+    async def list_events(
+        self, org_id: str, tenant_id: str, run_id: str
+    ) -> list[Event]:
         rows = (
-            await self.redis.xrange(keys.run_events_key(tenant_id, run_id), "-", "+")
+            await self.redis.xrange(
+                keys.run_events_key(org_id, tenant_id, run_id), "-", "+"
+            )
         ) or []
         return [
             _row_to_event(tenant_id, run_id, fields)

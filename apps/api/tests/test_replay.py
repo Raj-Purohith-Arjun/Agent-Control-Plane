@@ -37,6 +37,7 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 
 def _auth(tenant_id: str, scopes: list[str] | None = None) -> dict[str, str]:
     token = mint_token(
+        org_id="org_1",
         tenant_id=tenant_id,
         scopes=["runs:read", "runs:write"] if scopes is None else scopes,
         secret=SECRET,
@@ -97,7 +98,9 @@ async def _create_and_execute_multi_step_run(
         llm=ScriptedLLM(responses),
         tools=[CalculatorTool(), SpyWriteFileTool(tmp_path)],
     )
-    state = await runner.run("acme", run_id, worker_id="w1", prompt="compute and save")
+    state = await runner.run(
+        "org_1", "acme", run_id, worker_id="w1", prompt="compute and save"
+    )
     assert state.status is RunStatus.SUCCEEDED
     assert state.halt_reason is None
     assert len(write_calls) == 1
@@ -140,7 +143,7 @@ async def test_replay_detects_tampered_event_payload(
         run_id = await _create_and_execute_multi_step_run(
             client, fake_redis, tmp_path, write_calls=write_calls
         )
-        ev_key = keys.run_events_key("acme", run_id)
+        ev_key = keys.run_events_key("org_1", "acme", run_id)
         rows = cast(
             list[tuple[str, dict[str, str]]],
             (await fake_redis.xrange(ev_key, "-", "+")) or [],
@@ -167,7 +170,7 @@ async def test_replay_detects_deleted_event_in_stream(
         run_id = await _create_and_execute_multi_step_run(
             client, fake_redis, tmp_path, write_calls=write_calls
         )
-        ev_key = keys.run_events_key("acme", run_id)
+        ev_key = keys.run_events_key("org_1", "acme", run_id)
         rows = cast(
             list[tuple[str, dict[str, str]]],
             (await fake_redis.xrange(ev_key, "-", "+")) or [],
@@ -201,7 +204,7 @@ async def test_replay_rejects_malformed_event_with_409(
         run_id = await _create_and_execute_multi_step_run(
             client, fake_redis, tmp_path, write_calls=write_calls
         )
-        ev_key = keys.run_events_key("acme", run_id)
+        ev_key = keys.run_events_key("org_1", "acme", run_id)
         rows = cast(
             list[tuple[str, dict[str, str]]],
             (await fake_redis.xrange(ev_key, "-", "+")) or [],
@@ -232,7 +235,7 @@ async def test_replay_rejects_missing_or_empty_stream_with_409(
         run_id = await _create_and_execute_multi_step_run(
             client, fake_redis, tmp_path, write_calls=write_calls
         )
-        ev_key = keys.run_events_key("acme", run_id)
+        ev_key = keys.run_events_key("org_1", "acme", run_id)
         if keep_key:
             rows = cast(
                 list[tuple[str, dict[str, str]]],

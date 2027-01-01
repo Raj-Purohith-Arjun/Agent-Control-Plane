@@ -118,14 +118,15 @@ async def _seed_run(
 ) -> RunState:
     state = RunState(
         run_id=run_id,
+        org_id="org_1",
         tenant_id=tenant_id,
         config=config or RunConfig(),
     )
     await redis.hset(  # type: ignore[misc]
-        keys.run_key(tenant_id, run_id),
+        keys.run_key("org_1", tenant_id, run_id),
         mapping={"state": state.model_dump_json(), "version": str(state.version)},
     )
-    await WorkerEventStore(redis).append_event(tenant_id, run_id, "run.queued")  # type: ignore[arg-type]
+    await WorkerEventStore(redis).append_event("org_1", tenant_id, run_id, "run.queued")  # type: ignore[arg-type]
     return state
 
 
@@ -153,13 +154,15 @@ async def test_happy_path_emits_expected_events_in_order(
         ]
     )
     runner = AgentRunner(fake_redis, llm=llm, tools=[AddTool()])  # type: ignore[arg-type]
-    final = await runner.run("acme", "run_1", worker_id="w1", prompt="add 2 and 3")
+    final = await runner.run(
+        "org_1", "acme", "run_1", worker_id="w1", prompt="add 2 and 3"
+    )
 
     assert final.status is RunStatus.SUCCEEDED
     assert final.halt_reason is None
     assert final.tokens_used == 39
 
-    events = await WorkerEventStore(fake_redis).list_events("acme", "run_1")  # type: ignore[arg-type]
+    events = await WorkerEventStore(fake_redis).list_events("org_1", "acme", "run_1")  # type: ignore[arg-type]
     types = [e.type for e in events]
     assert types == [
         "run.queued",
@@ -193,11 +196,11 @@ async def test_halt_max_steps(fake_redis: fakeredis.aioredis.FakeRedis) -> None:
         ]
     )
     runner = AgentRunner(fake_redis, llm=llm, tools=[AddTool()])  # type: ignore[arg-type]
-    final = await runner.run("acme", "run_1", worker_id="w1", prompt="loop")
+    final = await runner.run("org_1", "acme", "run_1", worker_id="w1", prompt="loop")
 
     assert final.status is RunStatus.HALTED
     assert final.halt_reason is HaltReason.MAX_STEPS
-    events = await WorkerEventStore(fake_redis).list_events("acme", "run_1")  # type: ignore[arg-type]
+    events = await WorkerEventStore(fake_redis).list_events("org_1", "acme", "run_1")  # type: ignore[arg-type]
     assert events[-1].type == "run.halted"
     assert events[-1].payload["halt_reason"] == "max_steps"
 
@@ -221,11 +224,11 @@ async def test_halt_max_wall_clock(fake_redis: fakeredis.aioredis.FakeRedis) -> 
         tools=[AddTool()],
         clock=lambda: next(ticks, 115.0),
     )
-    final = await runner.run("acme", "run_1", worker_id="w1", prompt="go")
+    final = await runner.run("org_1", "acme", "run_1", worker_id="w1", prompt="go")
 
     assert final.status is RunStatus.HALTED
     assert final.halt_reason is HaltReason.MAX_WALL_CLOCK
-    events = await WorkerEventStore(fake_redis).list_events("acme", "run_1")  # type: ignore[arg-type]
+    events = await WorkerEventStore(fake_redis).list_events("org_1", "acme", "run_1")  # type: ignore[arg-type]
     assert events[-1].type == "run.halted"
     assert events[-1].payload["halt_reason"] == "max_wall_clock"
 
@@ -243,11 +246,11 @@ async def test_halt_max_tokens(fake_redis: fakeredis.aioredis.FakeRedis) -> None
         ]
     )
     runner = AgentRunner(fake_redis, llm=llm, tools=[AddTool()])  # type: ignore[arg-type]
-    final = await runner.run("acme", "run_1", worker_id="w1", prompt="go")
+    final = await runner.run("org_1", "acme", "run_1", worker_id="w1", prompt="go")
 
     assert final.status is RunStatus.HALTED
     assert final.halt_reason is HaltReason.MAX_TOKENS
-    events = await WorkerEventStore(fake_redis).list_events("acme", "run_1")  # type: ignore[arg-type]
+    events = await WorkerEventStore(fake_redis).list_events("org_1", "acme", "run_1")  # type: ignore[arg-type]
     assert events[-1].type == "run.halted"
     assert events[-1].payload["halt_reason"] == "max_tokens"
 
@@ -265,11 +268,11 @@ async def test_halt_loop_detected(fake_redis: fakeredis.aioredis.FakeRedis) -> N
     )
     llm = ScriptedLLM([repeated, repeated, repeated])
     runner = AgentRunner(fake_redis, llm=llm, tools=[AddTool()])  # type: ignore[arg-type]
-    final = await runner.run("acme", "run_1", worker_id="w1", prompt="repeat")
+    final = await runner.run("org_1", "acme", "run_1", worker_id="w1", prompt="repeat")
 
     assert final.status is RunStatus.HALTED
     assert final.halt_reason is HaltReason.LOOP_DETECTED
-    events = await WorkerEventStore(fake_redis).list_events("acme", "run_1")  # type: ignore[arg-type]
+    events = await WorkerEventStore(fake_redis).list_events("org_1", "acme", "run_1")  # type: ignore[arg-type]
     assert events[-1].type == "run.halted"
     assert events[-1].payload["halt_reason"] == "loop_detected"
 
@@ -284,19 +287,19 @@ async def test_halt_cancelled(fake_redis: fakeredis.aioredis.FakeRedis) -> None:
         }
     )
     await fake_redis.hset(  # type: ignore[misc]
-        keys.run_key("acme", "run_1"),
+        keys.run_key("org_1", "acme", "run_1"),
         mapping={"state": cancelled_state.model_dump_json(), "version": "1"},
     )
     llm = ScriptedLLM(
         [LLMResponse(text="never", stop_reason=StopReason.END_TURN, model="scripted")]
     )
     runner = AgentRunner(fake_redis, llm=llm, tools=[AddTool()])  # type: ignore[arg-type]
-    final = await runner.run("acme", "run_1", worker_id="w1", prompt="go")
+    final = await runner.run("org_1", "acme", "run_1", worker_id="w1", prompt="go")
 
     assert final.status is RunStatus.CANCELLED
     assert final.halt_reason is HaltReason.CANCELLED
     assert llm.calls == []
-    events = await WorkerEventStore(fake_redis).list_events("acme", "run_1")  # type: ignore[arg-type]
+    events = await WorkerEventStore(fake_redis).list_events("org_1", "acme", "run_1")  # type: ignore[arg-type]
     assert events[-1].type == "run.cancelled"
     assert events[-1].payload["halt_reason"] == "cancelled"
 
@@ -306,11 +309,11 @@ async def test_halt_error_on_llm_failure(
 ) -> None:
     await _seed_run(fake_redis)
     runner = AgentRunner(fake_redis, llm=FailingLLM(), tools=[AddTool()])  # type: ignore[arg-type]
-    final = await runner.run("acme", "run_1", worker_id="w1", prompt="go")
+    final = await runner.run("org_1", "acme", "run_1", worker_id="w1", prompt="go")
 
     assert final.status is RunStatus.FAILED
     assert final.halt_reason is HaltReason.ERROR
-    events = await WorkerEventStore(fake_redis).list_events("acme", "run_1")  # type: ignore[arg-type]
+    events = await WorkerEventStore(fake_redis).list_events("org_1", "acme", "run_1")  # type: ignore[arg-type]
     assert events[-1].type == "run.failed"
     assert events[-1].payload["halt_reason"] == "error"
 
@@ -335,12 +338,12 @@ async def test_crash_resume_does_not_repeat_side_effect(
 
     with pytest.raises(SimulatedKillError, match="simulated SIGKILL"):
         await runner1.run(
-            "acme", "run_1", worker_id="w1", lease_ttl_ms=30, prompt="charge"
+            "org_1", "acme", "run_1", worker_id="w1", lease_ttl_ms=30, prompt="charge"
         )
 
     assert side_effects == ["charge_once"]
     # Simulate lease expiry after Worker 1 died
-    await fake_redis.delete(keys.lease_key("acme", "run_1"))
+    await fake_redis.delete(keys.lease_key("org_1", "acme", "run_1"))
 
     worker2_llm = ScriptedLLM(
         [
@@ -353,13 +356,13 @@ async def test_crash_resume_does_not_repeat_side_effect(
         ]
     )
     runner2 = AgentRunner(fake_redis, llm=worker2_llm, tools=[tool])  # type: ignore[arg-type]
-    final = await runner2.run("acme", "run_1", worker_id="w2", prompt="charge")
+    final = await runner2.run("org_1", "acme", "run_1", worker_id="w2", prompt="charge")
 
     assert final.status is RunStatus.SUCCEEDED
     assert side_effects == ["charge_once"]
-    lease_fence = await fake_redis.get(keys.fence_key("acme", "run_1"))
+    lease_fence = await fake_redis.get(keys.fence_key("org_1", "acme", "run_1"))
     assert int(lease_fence or "0") == 2
-    assert await LeaseManager(fake_redis).get_run("acme", "run_1") == final  # type: ignore[arg-type]
+    assert await LeaseManager(fake_redis).get_run("org_1", "acme", "run_1") == final  # type: ignore[arg-type]
 
 
 async def test_crash_before_checkpoint_save_does_not_repeat_side_effect(
@@ -391,11 +394,11 @@ async def test_crash_before_checkpoint_save_does_not_repeat_side_effect(
 
     with pytest.raises(SimulatedKillError, match="before checkpoint save"):
         await runner1.run(
-            "acme", "run_1", worker_id="w1", lease_ttl_ms=30, prompt="charge"
+            "org_1", "acme", "run_1", worker_id="w1", lease_ttl_ms=30, prompt="charge"
         )
 
     assert side_effects == ["charge_once"]
-    await fake_redis.delete(keys.lease_key("acme", "run_1"))
+    await fake_redis.delete(keys.lease_key("org_1", "acme", "run_1"))
 
     # Worker 2 redoes step 1 (its checkpoint was never saved) from the recorded model
     # answer, without asking the model again, and hits the idempotency record.
@@ -413,8 +416,10 @@ async def test_crash_before_checkpoint_save_does_not_repeat_side_effect(
         ),
         tools=[tool],
     )
-    final = await runner2.run("acme", "run_1", worker_id="w2", prompt="charge")
+    final = await runner2.run("org_1", "acme", "run_1", worker_id="w2", prompt="charge")
 
     assert final.status is RunStatus.SUCCEEDED
     assert side_effects == ["charge_once"]
-    assert int(await fake_redis.get(keys.fence_key("acme", "run_1")) or "0") == 2
+    assert (
+        int(await fake_redis.get(keys.fence_key("org_1", "acme", "run_1")) or "0") == 2
+    )

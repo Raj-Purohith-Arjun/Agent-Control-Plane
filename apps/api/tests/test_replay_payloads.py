@@ -72,7 +72,10 @@ async def test_replay_rejects_invalid_llm_response_payload_with_409(
     fake_redis: fakeredis.aioredis.FakeRedis, override: dict[str, Any]
 ) -> None:
     token = mint_token(
-        tenant_id="acme", scopes=["runs:read", "runs:write"], secret=SECRET
+        org_id="org_1",
+        tenant_id="acme",
+        scopes=["runs:read", "runs:write"],
+        secret=SECRET,
     )
     headers = {"Authorization": f"Bearer {token}"}
     response = {
@@ -92,7 +95,7 @@ async def test_replay_rejects_invalid_llm_response_payload_with_409(
         run_id = str(created.json()["run_id"])
         await _write_chain(
             fake_redis,
-            keys.run_events_key("acme", run_id),
+            keys.run_events_key("org_1", "acme", run_id),
             [
                 ("run.queued", {}),
                 ("run.started", {"prompt": "hi"}),
@@ -109,7 +112,10 @@ async def test_replay_rejects_deeply_nested_payload_with_409(
     fake_redis: fakeredis.aioredis.FakeRedis,
 ) -> None:
     token = mint_token(
-        tenant_id="acme", scopes=["runs:read", "runs:write"], secret=SECRET
+        org_id="org_1",
+        tenant_id="acme",
+        scopes=["runs:read", "runs:write"],
+        secret=SECRET,
     )
     headers = {"Authorization": f"Bearer {token}"}
     # Whether json.loads overflows here depends on the platform's stack size. The
@@ -121,7 +127,7 @@ async def test_replay_rejects_deeply_nested_payload_with_409(
     ) as client:
         created = await client.post("/v1/runs", headers=headers)
         run_id = str(created.json()["run_id"])
-        stream_key = keys.run_events_key("acme", run_id)
+        stream_key = keys.run_events_key("org_1", "acme", run_id)
         await fake_redis.delete(stream_key)
         await fake_redis.xadd(
             stream_key,
@@ -150,7 +156,10 @@ async def test_replay_returns_409_when_decoding_raises_recursion_error(
     # Forces the branch on every platform, independent of stack size.
     monkeypatch.setattr("worker.replay_verify.canonical_json", overflow)
     token = mint_token(
-        tenant_id="acme", scopes=["runs:read", "runs:write"], secret=SECRET
+        org_id="org_1",
+        tenant_id="acme",
+        scopes=["runs:read", "runs:write"],
+        secret=SECRET,
     )
     headers = {"Authorization": f"Bearer {token}"}
     async with AsyncClient(
@@ -168,7 +177,10 @@ async def test_cancel_endpoint_emits_halt_reason(
     fake_redis: fakeredis.aioredis.FakeRedis,
 ) -> None:
     token = mint_token(
-        tenant_id="acme", scopes=["runs:read", "runs:write"], secret=SECRET
+        org_id="org_1",
+        tenant_id="acme",
+        scopes=["runs:read", "runs:write"],
+        secret=SECRET,
     )
     headers = {"Authorization": f"Bearer {token}"}
     async with AsyncClient(

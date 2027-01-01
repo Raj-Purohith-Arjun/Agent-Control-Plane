@@ -58,8 +58,8 @@ class CheckpointStore:
             await self.redis.eval(  # type: ignore[misc]
                 _SAVE_CHECKPOINT_SCRIPT,
                 2,
-                keys.checkpoint_key(lease.tenant_id, lease.run_id),
-                keys.fence_key(lease.tenant_id, lease.run_id),
+                keys.checkpoint_key(lease.org_id, lease.tenant_id, lease.run_id),
+                keys.fence_key(lease.org_id, lease.tenant_id, lease.run_id),
                 str(lease.fence_token),
                 checkpoint.model_dump_json(exclude_computed_fields=True),
             ),
@@ -77,8 +77,10 @@ class CheckpointStore:
         """
         await self._write(lease, checkpoint)
 
-    async def load(self, tenant_id: str, run_id: str) -> CheckpointData | None:
-        raw = await self.redis.get(keys.checkpoint_key(tenant_id, run_id))
+    async def load(
+        self, org_id: str, tenant_id: str, run_id: str
+    ) -> CheckpointData | None:
+        raw = await self.redis.get(keys.checkpoint_key(org_id, tenant_id, run_id))
         if raw is None:
             return None
         return CheckpointData.model_validate_json(raw)

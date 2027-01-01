@@ -33,6 +33,7 @@ async def test_protected_route_requires_authorization_header() -> None:
 
 async def test_bad_signature_returns_401() -> None:
     token = mint_token(
+        org_id="org_1",
         tenant_id="tenant_a",
         scopes=["runs:read"],
         secret="wrong-jwt-secret-with-at-least-32-bytes",
@@ -50,6 +51,7 @@ async def test_bad_signature_returns_401() -> None:
 
 async def test_expired_token_returns_401() -> None:
     token = mint_token(
+        org_id="org_1",
         tenant_id="tenant_a",
         scopes=["runs:read"],
         secret=SECRET,
@@ -68,6 +70,7 @@ async def test_expired_token_returns_401() -> None:
 
 async def test_missing_required_scope_returns_403() -> None:
     token = mint_token(
+        org_id="org_1",
         tenant_id="tenant_a",
         scopes=["runs:write"],
         secret=SECRET,
@@ -92,11 +95,13 @@ async def test_cross_tenant_read_returns_404_not_403() -> None:
     app.dependency_overrides[get_redis] = override_redis
     try:
         token_b = mint_token(
+            org_id="org_1",
             tenant_id="tenant_b",
             scopes=["runs:read", "runs:write"],
             secret=SECRET,
         )
         token_a = mint_token(
+            org_id="org_1",
             tenant_id="tenant_a",
             scopes=["runs:read"],
             secret=SECRET,
@@ -146,6 +151,7 @@ async def test_alg_none_token_returns_401() -> None:
     payload = _b64(
         {
             "sub": "tenant_a",
+            "org_id": "org_1",
             "tenant_id": "tenant_a",
             "scopes": ["runs:read"],
             "exp": int(time.time()) + 3600,
@@ -167,6 +173,7 @@ async def test_token_missing_exp_returns_401() -> None:
     token = jwt.encode(
         {
             "sub": "tenant_a",
+            "org_id": "org_1",
             "tenant_id": "tenant_a",
             "scopes": ["runs:read"],
         },
@@ -188,6 +195,7 @@ async def test_token_with_unsafe_tenant_id_returns_401() -> None:
     token = jwt.encode(
         {
             "sub": "acme:evil",
+            "org_id": "org_1",
             "tenant_id": "acme:evil",
             "scopes": ["runs:read"],
             "exp": int(time.time()) + 3600,

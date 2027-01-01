@@ -50,7 +50,9 @@ async def cancel(
 ) -> AsyncGenerator[Cancel, None]:
     """Cancel run_1 through the real API and return the HTTP status."""
     monkeypatch.setenv("JWT_SECRET", SECRET)
-    token = mint_token(tenant_id="acme", scopes=["runs:write"], secret=SECRET)
+    token = mint_token(
+        org_id="org_1", tenant_id="acme", scopes=["runs:write"], secret=SECRET
+    )
     app.dependency_overrides[get_redis] = lambda: redis
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -80,7 +82,7 @@ class CancelledMidCallLLM(StepLLM):
 
 
 async def _assert_ended_once(redis: FakeRedis, status: RunStatus, event: str) -> None:
-    state = await RunStore(redis).get_run("acme", "run_1")
+    state = await RunStore(redis).get_run("org_1", "acme", "run_1")
     assert state.status is status
     types = await event_types(redis)
     assert [t for t in types if t in TERMINAL_EVENT_TYPES] == [event]
@@ -101,7 +103,7 @@ async def test_cancel_during_a_model_call_does_not_crash_the_worker(
     assert tool.charged == []
     clock.now += 31
     assert await busy.run_once() is None  # Still working, and tidies up.
-    assert await redis.zcard(keys.tenant_inflight_key("acme")) == 0
+    assert await redis.zcard(keys.tenant_inflight_key("org_1", "acme")) == 0
     await _assert_ended_once(redis, RunStatus.CANCELLED, "run.cancelled")
 
 
@@ -131,7 +133,7 @@ async def test_finished_run_cannot_be_cancelled(
     assert result is not None
 
     assert await cancel() == 409
-    assert await RunStore(redis).get_run("acme", "run_1") == result[1]
+    assert await RunStore(redis).get_run("org_1", "acme", "run_1") == result[1]
     await _assert_ended_once(redis, status, event)
 
 
@@ -180,7 +182,7 @@ async def test_cancel_during_a_takeover_ends_the_run_once(
     second = worker(redis, clock, "w2", llm, tool)
     if moment == "requeued":
         await second.recovery.sweep()
-        assert await redis.xlen(keys.tenant_queue_key("acme")) == 1
+        assert await redis.xlen(keys.tenant_queue_key("org_1", "acme")) == 1
     if moment != "resumed":
         assert await cancel() == 200
 
@@ -192,7 +194,7 @@ async def test_cancel_during_a_takeover_ends_the_run_once(
     await _assert_ended_once(redis, RunStatus.CANCELLED, "run.cancelled")
     assert tool.charged == ["order-1"]
     assert len(llm.asked) == (1 if moment == "resumed" else 0)
-    assert await redis.zcard(keys.tenant_inflight_key("acme")) == 0
+    assert await redis.zcard(keys.tenant_inflight_key("org_1", "acme")) == 0
 
 
 async def test_cancel_while_recovery_gives_up_on_a_run_ends_it_once(
@@ -215,7 +217,7 @@ async def test_cancel_while_recovery_gives_up_on_a_run_ends_it_once(
     assert await last.run_once() is None
 
     await _assert_ended_once(redis, RunStatus.CANCELLED, "run.cancelled")
-    assert await redis.zcard(keys.tenant_inflight_key("acme")) == 0
+    assert await redis.zcard(keys.tenant_inflight_key("org_1", "acme")) == 0
 
 
 async def test_cancel_saved_but_never_logged_still_gets_its_final_event(
@@ -224,7 +226,7 @@ async def test_cancel_saved_but_never_logged_still_gets_its_final_event(
     await queue_run(redis)
     idle = worker(redis, clock, "w1", StepLLM(), ChargeTool())
     assert await idle.claim_next() is not None
-    await RunStore(redis).cancel_run("acme", "run_1")  # Then the API dies.
+    await RunStore(redis).cancel_run("org_1", "acme", "run_1")  # Then the API dies.
     clock.now += 31
 
     await idle.run_once()

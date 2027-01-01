@@ -162,19 +162,24 @@ def _trajectory(events: Sequence[Event]) -> list[tuple[EventType, str]]:
 
 async def replay_run(
     source_redis: Redis,
+    org_id: str,
     tenant_id: str,
     run_id: str,
     *,
     tools: Sequence[Tool[Any, Any]] | None = None,
 ) -> ReplayReport:
     """Verify a run's event log and deterministically replay it in isolation."""
-    raw_state = await source_redis.hget(keys.run_key(tenant_id, run_id), "state")  # type: ignore[misc]
+    raw_state = await source_redis.hget(  # type: ignore[misc]
+        keys.run_key(org_id, tenant_id, run_id), "state"
+    )
     if raw_state is None:
         raise KeyError(run_id)
     recorded_state = RunState.model_validate_json(raw_state)
 
     rows = (
-        await source_redis.xrange(keys.run_events_key(tenant_id, run_id), "-", "+")
+        await source_redis.xrange(
+            keys.run_events_key(org_id, tenant_id, run_id), "-", "+"
+        )
     ) or []
     recorded_events = verify_stream_integrity(tenant_id, run_id, rows)
 
@@ -198,6 +203,7 @@ async def replay_run(
     try:
         queued = RunState(
             run_id=run_id,
+            org_id=org_id,
             tenant_id=tenant_id,
             status=RunStatus.QUEUED,
             version=0,
@@ -206,7 +212,7 @@ async def replay_run(
             updated_at=recorded_state.created_at,
         )
         await isolated.hset(  # type: ignore[misc]
-            keys.run_key(tenant_id, run_id),
+            keys.run_key(org_id, tenant_id, run_id),
             mapping={"state": queued.model_dump_json(), "version": "0"},
         )
         runner = AgentRunner(
@@ -214,11 +220,11 @@ async def replay_run(
             llm=RecordedLLM(recorded_events),
             tools=replay_tools,
         )
-        await runner.events.append_event(tenant_id, run_id, "run.queued")
+        await runner.events.append_event(org_id, tenant_id, run_id, "run.queued")
         replayed_state = await runner.run(
-            tenant_id, run_id, worker_id="replay-worker", prompt=prompt
+            org_id, tenant_id, run_id, worker_id="replay-worker", prompt=prompt
         )
-        replayed_events = await runner.events.list_events(tenant_id, run_id)
+        replayed_events = await runner.events.list_events(org_id, tenant_id, run_id)
     finally:
         await isolated.aclose()
 

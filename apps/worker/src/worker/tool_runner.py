@@ -46,18 +46,28 @@ class SideEffectInDoubtError(Exception):
     """Raised when a side effect was started but its outcome was never recorded."""
 
 
-def log_event(event: str, *, run_id: str, tenant_id: str, **extra: Any) -> None:
-    """Emit a structured JSON log line with run_id and tenant_id."""
-    record = {"level": "info", "event": event, "run_id": run_id, "tenant_id": tenant_id}
+def log_event(
+    event: str, *, run_id: str, org_id: str, tenant_id: str, **extra: Any
+) -> None:
+    """Emit a structured JSON log line with run_id, org_id and tenant_id."""
+    record = {
+        "level": "info",
+        "event": event,
+        "run_id": run_id,
+        "org_id": org_id,
+        "tenant_id": tenant_id,
+    }
     record.update(extra)
     print(json.dumps(record), flush=True)
 
 
-async def record_token_quota(redis: Redis, tenant_id: str, tokens: int) -> None:
+async def record_token_quota(
+    redis: Redis, org_id: str, tenant_id: str, tokens: int
+) -> None:
     """Increment the tenant's hourly token quota counter when tokens > 0."""
     if tokens <= 0:
         return
-    qkey = keys.quota_key(tenant_id, f"tokens_{utc_now().strftime('%Y%m%d%H')}")
+    qkey = keys.quota_key(org_id, tenant_id, f"tokens_{utc_now().strftime('%Y%m%d%H')}")
     total = await redis.incrby(qkey, tokens)
     if total == tokens:
         await redis.expire(qkey, 3660)
@@ -83,6 +93,7 @@ async def execute_tool(
     redis: Redis,
     tools: Mapping[str, Tool[Any, Any]],
     *,
+    org_id: str,
     tenant_id: str,
     run_id: str,
     step: int,
@@ -102,14 +113,14 @@ async def execute_tool(
     idem_redis_key: str | None = None
     if tool.side_effecting:
         digest = idempotency_digest(run_id, step, call.name, call.arguments)
-        idem_redis_key = keys.idempotency_key(tenant_id, digest)
+        idem_redis_key = keys.idempotency_key(org_id, tenant_id, digest)
         recorded = cast(
             str,
             await redis.eval(  # type: ignore[misc]
                 _START_SIDE_EFFECT_SCRIPT,
                 2,
                 idem_redis_key,
-                keys.fence_key(tenant_id, run_id),
+                keys.fence_key(org_id, tenant_id, run_id),
                 "" if fence_token is None else str(fence_token),
                 _STARTED,
                 str(IDEMPOTENCY_TTL_S),
@@ -165,6 +176,7 @@ async def run_tool_with_telemetry(
     events: WorkerEventStore,
     telemetry: RunTelemetry,
     *,
+    org_id: str,
     tenant_id: str,
     run_id: str,
     step: int,
@@ -175,6 +187,7 @@ async def run_tool_with_telemetry(
     tool = tools.get(call.name)
     side_effecting = bool(tool.side_effecting) if tool is not None else False
     await events.append_event(
+        org_id,
         tenant_id,
         run_id,
         "tool.call",
@@ -194,6 +207,7 @@ async def run_tool_with_telemetry(
             result = await execute_tool(
                 redis,
                 tools,
+                org_id=org_id,
                 tenant_id=tenant_id,
                 run_id=run_id,
                 step=step,
@@ -207,6 +221,7 @@ async def run_tool_with_telemetry(
             mark_span_error(t_span, "tool_error", result.error or "")
 
     await events.append_event(
+        org_id,
         tenant_id,
         run_id,
         "tool.result" if result.ok else "tool.error",

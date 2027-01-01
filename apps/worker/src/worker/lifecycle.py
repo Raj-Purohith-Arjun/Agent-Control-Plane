@@ -37,8 +37,16 @@ class RunLifecycle:
             else {"halt_reason": state.halt_reason.value}
         )
         event = _TERMINAL_EVENTS[state.status]
-        await self.events.append_event(state.tenant_id, state.run_id, event, payload)
-        log_event(event, run_id=state.run_id, tenant_id=state.tenant_id, **payload)
+        await self.events.append_event(
+            state.org_id, state.tenant_id, state.run_id, event, payload
+        )
+        log_event(
+            event,
+            run_id=state.run_id,
+            org_id=state.org_id,
+            tenant_id=state.tenant_id,
+            **payload,
+        )
 
     async def close_log(self, state: RunState) -> None:
         """Add the final event to a finished run, unless its log already has one.
@@ -60,7 +68,11 @@ class RunLifecycle:
             ),
         )
         await self.events.append_event(
-            lease.tenant_id, lease.run_id, "checkpoint.saved", {"step": step}
+            lease.org_id,
+            lease.tenant_id,
+            lease.run_id,
+            "checkpoint.saved",
+            {"step": step},
         )
         return advanced
 

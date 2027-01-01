@@ -43,7 +43,7 @@ return 1
 
 
 class RunNotFoundError(Exception):
-    """Raised when a run does not exist or belongs to another tenant."""
+    """Raised when a run does not exist or belongs to another tenant or organization."""
 
 
 class StaleVersionError(Exception):
@@ -79,6 +79,7 @@ class RunStore:
 
     async def create_run(
         self,
+        org_id: str,
         tenant_id: str,
         config: RunConfig,
         idempotency_header: str | None = None,
@@ -86,16 +87,22 @@ class RunStore:
     ) -> tuple[RunState, bool]:
         run_id = f"run_{uuid4().hex[:24]}"
         has_idem = "1" if idempotency_header is not None else ""
-        idem_redis_key = ""
+        script_keys = [
+            keys.run_key(org_id, tenant_id, run_id),
+            keys.tenant_runs_key(org_id, tenant_id),
+            keys.tenant_queue_key(org_id, tenant_id),
+        ]
         if idempotency_header is not None:
             digest = hashlib.sha256(
                 f"POST:/v1/runs:{idempotency_header}".encode()
             ).hexdigest()
-            idem_redis_key = keys.idempotency_key(tenant_id, digest)
+            # Left out when unused: an empty key has no hash tag, so Cluster rejects it.
+            script_keys.append(keys.idempotency_key(org_id, tenant_id, digest))
 
         now = utc_now()
         state = RunState(
             run_id=run_id,
+            org_id=org_id,
             tenant_id=tenant_id,
             prompt=prompt,
             status=RunStatus.QUEUED,
@@ -104,16 +111,12 @@ class RunStore:
             created_at=now,
             updated_at=now,
         )
-        run_redis_key = keys.run_key(tenant_id, run_id)
         existing_id = cast(
             str,
             await self.redis.eval(  # type: ignore[misc]
                 _CREATE_RUN_SCRIPT,
-                4,
-                run_redis_key,
-                keys.tenant_runs_key(tenant_id),
-                keys.tenant_queue_key(tenant_id),
-                idem_redis_key,
+                len(script_keys),
+                *script_keys,
                 has_idem,
                 run_id,
                 state.model_dump_json(),
@@ -121,24 +124,26 @@ class RunStore:
             ),
         )
         if existing_id:
-            return await self.get_run(tenant_id, str(existing_id)), False
+            return await self.get_run(org_id, tenant_id, str(existing_id)), False
         return state, True
 
     async def find_idempotent_run(
-        self, tenant_id: str, idempotency_header: str
+        self, org_id: str, tenant_id: str, idempotency_header: str
     ) -> RunState | None:
         digest = hashlib.sha256(
             f"POST:/v1/runs:{idempotency_header}".encode()
         ).hexdigest()
-        existing_id = await self.redis.get(keys.idempotency_key(tenant_id, digest))
+        existing_id = await self.redis.get(
+            keys.idempotency_key(org_id, tenant_id, digest)
+        )
         if not existing_id:
             return None
-        return await self.get_run(tenant_id, str(existing_id))
+        return await self.get_run(org_id, tenant_id, str(existing_id))
 
-    async def get_run(self, tenant_id: str, run_id: str) -> RunState:
+    async def get_run(self, org_id: str, tenant_id: str, run_id: str) -> RunState:
         safe_run_id = _valid_run_id(run_id)
         raw = await self.redis.hget(  # type: ignore[misc]
-            keys.run_key(tenant_id, safe_run_id), "state"
+            keys.run_key(org_id, tenant_id, safe_run_id), "state"
         )
         if raw is None:
             raise RunNotFoundError(safe_run_id)
@@ -146,6 +151,7 @@ class RunStore:
 
     async def list_runs(
         self,
+        org_id: str,
         tenant_id: str,
         cursor: str | None = None,
         limit: int = 20,
@@ -157,26 +163,27 @@ class RunStore:
                 raise ValueError("cursor must be non-negative")
 
         run_ids = await self.redis.zrevrange(
-            keys.tenant_runs_key(tenant_id), start, start + limit
+            keys.tenant_runs_key(org_id, tenant_id), start, start + limit
         )
         has_more = len(run_ids) > limit
         page_ids = run_ids[:limit]
 
         items: list[RunState] = []
         for rid in page_ids:
-            items.append(await self.get_run(tenant_id, str(rid)))
+            items.append(await self.get_run(org_id, tenant_id, str(rid)))
 
         next_cursor = str(start + limit) if has_more else None
         return RunListPage(items=items, next_cursor=next_cursor)
 
     async def update_run_cas(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         expected_version: int,
         updater: Callable[[RunState], RunState],
     ) -> RunState:
-        current = await self.get_run(tenant_id, run_id)
+        current = await self.get_run(org_id, tenant_id, run_id)
         if current.version != expected_version:
             raise StaleVersionError(
                 f"expected version {expected_version}, found {current.version}"
@@ -196,7 +203,7 @@ class RunStore:
             await self.redis.eval(  # type: ignore[misc]
                 _CAS_SCRIPT,
                 1,
-                keys.run_key(tenant_id, run_id),
+                keys.run_key(org_id, tenant_id, run_id),
                 str(expected_version),
                 next_state.model_dump_json(),
                 str(next_state.version),
@@ -210,12 +217,13 @@ class RunStore:
 
     async def cancel_run_with_status(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         expected_version: int | None = None,
     ) -> tuple[RunState, bool]:
         if expected_version is None:
-            current = await self.get_run(tenant_id, run_id)
+            current = await self.get_run(org_id, tenant_id, run_id)
             expected_version = current.version
 
         changed = False
@@ -236,6 +244,7 @@ class RunStore:
             )
 
         state = await self.update_run_cas(
+            org_id,
             tenant_id,
             run_id,
             expected_version=expected_version,
@@ -245,11 +254,12 @@ class RunStore:
 
     async def cancel_run(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         expected_version: int | None = None,
     ) -> RunState:
         state, _ = await self.cancel_run_with_status(
-            tenant_id, run_id, expected_version=expected_version
+            org_id, tenant_id, run_id, expected_version=expected_version
         )
         return state

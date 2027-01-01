@@ -51,11 +51,13 @@ class StepRunner:
         self, lease: Lease, step: int, messages: Sequence[ChatMessage]
     ) -> LLMResponse:
         """Get the model's answer for a step. Raises LLMError if the call fails."""
-        tenant_id, run_id = lease.tenant_id, lease.run_id
+        org_id, tenant_id, run_id = lease.org_id, lease.tenant_id, lease.run_id
         await self.events.append_event(
-            tenant_id, run_id, "step.started", {"step": step}
+            org_id, tenant_id, run_id, "step.started", {"step": step}
         )
-        await self.events.append_event(tenant_id, run_id, "llm.request", {"step": step})
+        await self.events.append_event(
+            org_id, tenant_id, run_id, "llm.request", {"step": step}
+        )
         resp = await call_llm_with_telemetry(
             self.llm,
             self.telemetry,
@@ -67,9 +69,9 @@ class StepRunner:
             max_output_tokens=self.max_output_tokens,
         )
         await self.events.append_event(
-            tenant_id, run_id, "llm.response", llm_response_payload(step, resp)
+            org_id, tenant_id, run_id, "llm.response", llm_response_payload(step, resp)
         )
-        await record_token_quota(self.redis, tenant_id, resp.usage.total_tokens)
+        await record_token_quota(self.redis, org_id, tenant_id, resp.usage.total_tokens)
         return resp
 
     async def run_tool(self, lease: Lease, step: int, call: ToolCall) -> ToolResult:
@@ -79,6 +81,7 @@ class StepRunner:
             self.tools,
             self.events,
             self.telemetry,
+            org_id=lease.org_id,
             tenant_id=lease.tenant_id,
             run_id=lease.run_id,
             step=step,

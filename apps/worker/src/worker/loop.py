@@ -55,6 +55,7 @@ class AgentRunner:
 
     async def run(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         *,
@@ -63,7 +64,7 @@ class AgentRunner:
         lease_ttl_ms: int = 30000,
     ) -> RunState:
         lease = await self.leases.claim_run(
-            tenant_id, run_id, worker_id=worker_id, ttl_ms=lease_ttl_ms
+            org_id, tenant_id, run_id, worker_id=worker_id, ttl_ms=lease_ttl_ms
         )
         if lease is None:
             raise RunAlreadyLeasedError(f"run {run_id} is already leased")
@@ -94,7 +95,7 @@ class AgentRunner:
         started_at: float,
         root_span: Span,
     ) -> RunState:
-        state = await self.leases.get_run(lease.tenant_id, lease.run_id)
+        state = await self.leases.get_run(lease.org_id, lease.tenant_id, lease.run_id)
         if state.status is RunStatus.CANCELLED:
             return await self._emit_cancelled(state)
         if is_terminal(state):
@@ -108,7 +109,9 @@ class AgentRunner:
             return await self.lifecycle.succeed(lease, state)
 
         while True:
-            state = await self.leases.get_run(lease.tenant_id, lease.run_id)
+            state = await self.leases.get_run(
+                lease.org_id, lease.tenant_id, lease.run_id
+            )
             if state.status is RunStatus.CANCELLED:
                 return await self._emit_cancelled(state)
 
@@ -128,8 +131,14 @@ class AgentRunner:
         self, lease: Lease, state: RunState, *, prompt: str, started_at: float
     ) -> tuple[RunState, RunProgress]:
         """Mark a queued run as started, or pick up where the last worker stopped."""
-        ids = {"run_id": lease.run_id, "tenant_id": lease.tenant_id}
-        checkpoint = await self.checkpoints.load(lease.tenant_id, lease.run_id)
+        ids = {
+            "run_id": lease.run_id,
+            "org_id": lease.org_id,
+            "tenant_id": lease.tenant_id,
+        }
+        checkpoint = await self.checkpoints.load(
+            lease.org_id, lease.tenant_id, lease.run_id
+        )
         if checkpoint is None:
             progress = RunProgress.begin(prompt, started_at)
         else:
@@ -143,7 +152,11 @@ class AgentRunner:
                 updater=lambda s: s.model_copy(update={"status": RunStatus.RUNNING}),
             )
             await self.events.append_event(
-                lease.tenant_id, lease.run_id, "run.started", {"prompt": prompt}
+                lease.org_id,
+                lease.tenant_id,
+                lease.run_id,
+                "run.started",
+                {"prompt": prompt},
             )
             log_event("run.started", **ids)
         elif checkpoint is not None and checkpoint.step > state.step:
@@ -168,6 +181,7 @@ class AgentRunner:
                 log_event(
                     "run.side_effect_records_expired",
                     run_id=lease.run_id,
+                    org_id=lease.org_id,
                     tenant_id=lease.tenant_id,
                 )
                 return await self.lifecycle.halt(

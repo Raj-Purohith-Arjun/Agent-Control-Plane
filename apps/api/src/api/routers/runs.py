@@ -58,13 +58,15 @@ async def create_run(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RunState:
     if idempotency_key is not None:
-        existing = await store.find_idempotent_run(tenant.tenant_id, idempotency_key)
+        existing = await store.find_idempotent_run(
+            tenant.org_id, tenant.tenant_id, idempotency_key
+        )
         if existing is not None:
             response.status_code = status.HTTP_200_OK
             return existing
 
     try:
-        await quotas.check_and_consume_run(tenant.tenant_id)
+        await quotas.check_and_consume_run(tenant.org_id, tenant.tenant_id)
     except QuotaExceededError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -78,16 +80,19 @@ async def create_run(
         else RunConfig()
     )
     state, created = await store.create_run(
+        tenant.org_id,
         tenant.tenant_id,
         config,
         idempotency_header=idempotency_key,
         prompt=body.prompt if body is not None else None,
     )
     if created:
-        await events.append_event(tenant.tenant_id, state.run_id, "run.queued")
+        await events.append_event(
+            tenant.org_id, tenant.tenant_id, state.run_id, "run.queued"
+        )
         notify_run_queued()
     else:
-        await quotas.refund_run(tenant.tenant_id)
+        await quotas.refund_run(tenant.org_id, tenant.tenant_id)
         response.status_code = status.HTTP_200_OK
     return state
 
@@ -100,7 +105,9 @@ async def list_runs(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> RunListPage:
     try:
-        return await store.list_runs(tenant.tenant_id, cursor=cursor, limit=limit)
+        return await store.list_runs(
+            tenant.org_id, tenant.tenant_id, cursor=cursor, limit=limit
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -115,7 +122,7 @@ async def get_run(
     store: Annotated[RunStore, Depends(get_run_store)],
 ) -> RunState:
     try:
-        return await store.get_run(tenant.tenant_id, run_id)
+        return await store.get_run(tenant.org_id, tenant.tenant_id, run_id)
     except RunNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -131,7 +138,9 @@ async def cancel_run(
     events: Annotated[EventStore, Depends(get_event_store)],
 ) -> RunState:
     try:
-        state, changed = await store.cancel_run_with_status(tenant.tenant_id, run_id)
+        state, changed = await store.cancel_run_with_status(
+            tenant.org_id, tenant.tenant_id, run_id
+        )
     except RunNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -148,6 +157,7 @@ async def cancel_run(
         # A worker that saw the cancelled state may have logged it already.
         with suppress(EventStreamClosedError):
             await events.append_event(
+                tenant.org_id,
                 tenant.tenant_id,
                 state.run_id,
                 "run.cancelled",
@@ -166,14 +176,14 @@ async def list_run_events(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> EventPage:
     try:
-        await store.get_run(tenant.tenant_id, run_id)
+        await store.get_run(tenant.org_id, tenant.tenant_id, run_id)
     except RunNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="run not found",
         ) from exc
     return await events.list_events(
-        tenant.tenant_id, run_id, after_seq=after_seq, limit=limit
+        tenant.org_id, tenant.tenant_id, run_id, after_seq=after_seq, limit=limit
     )
 
 
@@ -187,7 +197,7 @@ async def stream_run_events(
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ) -> StreamingResponse:
     try:
-        await store.get_run(tenant.tenant_id, run_id)
+        await store.get_run(tenant.org_id, tenant.tenant_id, run_id)
     except RunNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -211,7 +221,7 @@ async def stream_run_events(
 
     async def _event_stream() -> AsyncIterator[str]:
         async for event in events.stream_events(
-            tenant.tenant_id, run_id, after_seq=resume_from
+            tenant.org_id, tenant.tenant_id, run_id, after_seq=resume_from
         ):
             yield format_sse(event)
 
@@ -229,14 +239,14 @@ async def replay_run_endpoint(
     store: Annotated[RunStore, Depends(get_run_store)],
 ) -> ReplayReport:
     try:
-        await store.get_run(tenant.tenant_id, run_id)
+        await store.get_run(tenant.org_id, tenant.tenant_id, run_id)
     except RunNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="run not found",
         ) from exc
     try:
-        return await replay_run(store.redis, tenant.tenant_id, run_id)
+        return await replay_run(store.redis, tenant.org_id, tenant.tenant_id, run_id)
     except (ReplayIntegrityError, ReplayMismatchError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

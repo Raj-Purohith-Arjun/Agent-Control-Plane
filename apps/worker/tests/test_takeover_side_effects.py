@@ -70,7 +70,7 @@ async def test_run_resumes_on_another_worker_without_repeating_side_effects(
     assert (final.status, final.step, final.tokens_used) == (RunStatus.SUCCEEDED, 2, 20)
     assert tool.charged == ["order-1"]
     assert llm.asked == asked_again
-    assert await redis.zcard(keys.tenant_inflight_key("acme")) == 0
+    assert await redis.zcard(keys.tenant_inflight_key("org_1", "acme")) == 0
 
 
 async def test_side_effect_with_unknown_outcome_fails_the_run_instead_of_repeating(
@@ -117,16 +117,17 @@ async def test_side_effect_is_not_repeated_once_its_record_may_have_expired(
 
 async def test_replaced_worker_cannot_start_a_side_effect(redis: FakeRedis) -> None:
     leases = LeaseManager(redis)
-    old = await leases.claim_run("acme", "run_1", worker_id="w1")
-    await redis.delete(keys.lease_key("acme", "run_1"))
+    old = await leases.claim_run("org_1", "acme", "run_1", worker_id="w1")
+    await redis.delete(keys.lease_key("org_1", "acme", "run_1"))
     assert old is not None
-    assert await leases.claim_run("acme", "run_1", worker_id="w2") is not None
+    assert await leases.claim_run("org_1", "acme", "run_1", worker_id="w2") is not None
 
     tool = ChargeTool()
     with pytest.raises(StaleFenceError):
         await execute_tool(
             redis,
             {"charge": tool},
+            org_id="org_1",
             tenant_id="acme",
             run_id="run_1",
             step=1,
