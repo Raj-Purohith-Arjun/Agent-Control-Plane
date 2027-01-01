@@ -25,17 +25,21 @@ def _sources() -> dict[str, str]:
     }
 
 
+# Redis command names are case-insensitive, so both checks are too.
 def _lua_offenders(sources: Mapping[str, str]) -> dict[str, int]:
     return {
         name: count
         for name, text in sources.items()
-        if name != OWNER and (count := text.count("XADD")) > QUEUE_XADDS.get(name, 0)
+        if name != OWNER
+        and (count := text.upper().count("XADD")) > QUEUE_XADDS.get(name, 0)
     }
 
 
 def _client_offenders(sources: Mapping[str, str]) -> list[str]:
     return [
-        name for name, text in sources.items() if name != OWNER and ".xadd(" in text
+        name
+        for name, text in sources.items()
+        if name != OWNER and ".xadd(" in text.lower()
     ]
 
 
@@ -58,6 +62,13 @@ def test_guard_flags_a_second_xadd_in_queue_files(name: str) -> None:
     sources = _sources()
     sources[name] += "\nredis.call('XADD', KEYS[1], '*')\n"
     assert _lua_offenders(sources)[name] == 2
+
+
+def test_guard_flags_lowercase_lua_xadd() -> None:
+    name = "apps/api/src/api/events.py"
+    sources = _sources()
+    sources[name] += "\nredis.call('xadd', KEYS[1], '*')\n"
+    assert _lua_offenders(sources) == {name: 1}
 
 
 def test_guard_flags_client_xadd_outside_owner() -> None:
