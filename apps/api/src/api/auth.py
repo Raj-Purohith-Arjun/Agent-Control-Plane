@@ -6,7 +6,7 @@ Run tokens are in `run_tokens.py`. Each route accepts one type of credential.
 import os
 import time
 from collections.abc import Callable, Sequence
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import jwt
 from contracts import validate_jwt_secret
@@ -23,6 +23,7 @@ CONSOLE_AUDIENCE = "acp-console"
 class TenantContext(ContractModel):
     org_id: SafeId
     tenant_id: SafeId
+    credential: Literal["console", "org_key"]
     scopes: tuple[str, ...] = ()
 
 
@@ -95,6 +96,7 @@ def decode_token(token: str, secret: str) -> TenantContext:
         return TenantContext(
             org_id=raw_org,
             tenant_id=raw_tenant,
+            credential="console",
             scopes=tuple(raw_scopes),
         )
     except ValidationError as exc:
@@ -167,4 +169,4 @@ def get_customer_context(
     tenant_id: SafeId, org_id: Annotated[str, Depends(get_key_org)]
 ) -> TenantContext:
     """FastAPI dependency pairing the path's customer with the key's organization."""
-    return TenantContext(org_id=org_id, tenant_id=tenant_id)
+    return TenantContext(org_id=org_id, tenant_id=tenant_id, credential="org_key")

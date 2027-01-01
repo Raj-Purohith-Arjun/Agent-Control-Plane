@@ -37,6 +37,8 @@ async def submit_run(
 ) -> tuple[RunState, bool]:
     """Queue a run. The flag is False if the idempotency key already made one."""
     if idempotency_key is not None:
+        # Console and organization-key callers pick keys without knowing of each other.
+        idempotency_key = f"{tenant.credential}:{idempotency_key}"
         existing = await store.find_idempotent_run(
             tenant.org_id, tenant.tenant_id, idempotency_key
         )

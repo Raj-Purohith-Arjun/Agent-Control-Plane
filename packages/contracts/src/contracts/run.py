@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import Field, NonNegativeInt, PositiveInt, model_validator
 
@@ -7,10 +7,13 @@ from contracts.enums import HaltReason, RunStatus
 
 _NO_HALT_REASON = {RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.SUCCEEDED}
 
+# Also bounds the lifetime of a run token, which outlives its run by minutes (ADR 0007).
+MAX_WALL_CLOCK_S = 86400
+
 
 class RunConfig(ContractModel):
     max_steps: PositiveInt = 20
-    max_wall_clock_s: PositiveInt = 120
+    max_wall_clock_s: Annotated[PositiveInt, Field(le=MAX_WALL_CLOCK_S)] = 120
     max_tokens: PositiveInt = 50000
     loop_window: PositiveInt = 6
     loop_repeat_threshold: int = Field(default=3, ge=2)

@@ -42,6 +42,7 @@
         "max_wall_clock_s": {
           "default": 120,
           "exclusiveMinimum": 0,
+          "maximum": 86400,
           "title": "Max Wall Clock S",
           "type": "integer"
         }

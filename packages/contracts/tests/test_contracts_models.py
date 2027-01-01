@@ -111,6 +111,13 @@ def test_run_config_rejects_non_positive_limits(field: str) -> None:
         RunConfig.model_validate({field: 0})
 
 
+def test_run_config_caps_wall_clock_at_one_day() -> None:
+    # A run token lives for the wall clock plus a grace period (ADR 0007).
+    assert RunConfig(max_wall_clock_s=86400).max_wall_clock_s == 86400
+    with pytest.raises(ValidationError, match="less_than_equal"):
+        RunConfig(max_wall_clock_s=86401)
+
+
 def test_run_config_rejects_threshold_larger_than_window() -> None:
     with pytest.raises(ValidationError, match="loop_repeat_threshold"):
         RunConfig(loop_window=3, loop_repeat_threshold=4)

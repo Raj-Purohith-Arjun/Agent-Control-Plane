@@ -105,7 +105,7 @@ def idempotency_key(org_id: str, tenant_id: str, key: str) -> str:
     human-readable string. For tool calls the worker hashes canonical JSON of
     {run_id, step, tool, args}. The model chooses the tool and args, so they are
     part of the key, but its call id and text never are. For run creation the API
-    hashes the client's Idempotency-Key header.
+    hashes the caller's credential type and its Idempotency-Key header.
     """
     return f"{_tenant_prefix(org_id, tenant_id)}:idem:{_safe(key)}"
 

@@ -100,6 +100,36 @@ async def test_run_token_is_returned_only_by_the_first_create(api: Api) -> None:
     assert again.json()["run_token"] is None
 
 
+async def test_wall_clock_over_one_day_is_rejected(api: Api) -> None:
+    headers = bearer(await new_org_key(api, "north"))
+    url = "/v1/customers/acme/runs"
+    over = await api.http.post(url, json={"max_wall_clock_s": 86401}, headers=headers)
+    assert over.status_code == 422
+    at_cap = await api.http.post(url, json={"max_wall_clock_s": 86400}, headers=headers)
+    assert at_cap.status_code == 201
+
+
+async def test_idempotency_keys_of_console_and_org_key_never_collide(api: Api) -> None:
+    idem = {"Idempotency-Key": "once"}
+    org_key = bearer(await new_org_key(api, "north")) | idem
+    console = bearer(sign(console_claims("north", "acme"))) | idem
+    org_url, console_url = "/v1/customers/acme/runs", "/v1/runs"
+
+    by_console = await api.http.post(console_url, json={}, headers=console)
+    by_org_key = await api.http.post(org_url, json={}, headers=org_key)
+    assert (by_console.status_code, by_org_key.status_code) == (201, 201)
+    assert by_console.json()["run_id"] != by_org_key.json()["run_id"]
+    assert by_org_key.json()["run_token"]
+
+    for url, headers, first in (
+        (console_url, console, by_console),
+        (org_url, org_key, by_org_key),
+    ):
+        again = await api.http.post(url, json={}, headers=headers)
+        assert again.status_code == 200
+        assert again.json()["run_id"] == first.json()["run_id"]
+
+
 async def test_customer_quota_applies_to_org_keys(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
