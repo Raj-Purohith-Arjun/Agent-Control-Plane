@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from typing import cast
 
 from contracts import HaltReason, RunStatus, keys
@@ -42,9 +43,9 @@ async def scan_tenants(redis: Redis, pattern: str) -> list[tuple[str, str]]:
     """Return sorted (org_id, tenant_id) pairs owning a key that matches a pattern."""
     tenants: set[tuple[str, str]] = set()
     async for raw_key in redis.scan_iter(match=pattern):
-        parts = str(raw_key).split(":")
-        if len(parts) == 5:
-            tenants.add((parts[1].strip("{}"), parts[3]))
+        # A key this platform did not write must not stop every tenant's runs.
+        with suppress(ValueError):
+            tenants.add(keys.parse_tenant_scope(str(raw_key)))
     return sorted(tenants)
 
 

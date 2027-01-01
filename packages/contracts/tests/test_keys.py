@@ -16,7 +16,9 @@ _SAFE_ADAPTER = TypeAdapter(SafeId)
 PUBLIC_KEY_FUNCTIONS: list[tuple[str, Callable[..., str], int]] = [
     (name, fn, len(inspect.signature(fn).parameters))
     for name, fn in inspect.getmembers(keys, inspect.isfunction)
-    if not name.startswith("_") and fn.__module__ == keys.__name__
+    if not name.startswith("_")
+    and fn.__module__ == keys.__name__
+    and inspect.signature(fn).return_annotation is str
 ]
 
 

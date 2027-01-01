@@ -216,6 +216,18 @@ async def test_every_lua_script_stays_inside_one_org_hash_tag(
     assert untagged == []
 
 
+@pytest.mark.parametrize("suffix", ["queue", "inflight"])
+@pytest.mark.parametrize("scope", ["{{north}}:t:acme", "{north}:t:a b"])
+async def test_malformed_key_in_redis_does_not_stop_the_scheduler(
+    client: AsyncClient, redis: RecordingRedis, scope: str, suffix: str
+) -> None:
+    run_id = await _create(client, ("south", "acme"), 0)
+    await redis.set(f"acp:{scope}:{suffix}", "not ours")
+
+    finished = await _scheduler(redis, "w1", Clock()).drain()
+    assert [state.run_id for _, state in finished] == [run_id]
+
+
 @pytest.mark.parametrize("model", [RunState, Lease])
 @pytest.mark.parametrize("org_id", [None, "", "a:b", "a}"])
 def test_run_state_and_lease_require_a_safe_org_id(

@@ -6,11 +6,14 @@ literal: they are the Redis Cluster hash tag that keeps an organization's keys i
 one slot, which multi-key Lua scripts need (see ADR 0006).
 """
 
-from pydantic import TypeAdapter
+import re
+
+from pydantic import TypeAdapter, ValidationError
 
 from contracts._types import SafeId
 
 _SAFE_ID = TypeAdapter(SafeId)
+_TENANT_KEY = re.compile(r"acp:{([^{}:]+)}:t:([^{}:]+)(?::[A-Za-z0-9_-]+)+")
 
 
 def _safe(value: str) -> str:
@@ -19,6 +22,20 @@ def _safe(value: str) -> str:
 
 def _tenant_prefix(org_id: str, tenant_id: str) -> str:
     return f"acp:{{{_safe(org_id)}}}:t:{_safe(tenant_id)}"
+
+
+def parse_tenant_scope(key: str) -> tuple[str, str]:
+    """Return the (org_id, tenant_id) of a key built by this module.
+
+    Raises ValueError for anything else, including scan patterns.
+    """
+    match = _TENANT_KEY.fullmatch(key)
+    if match is None:
+        raise ValueError(f"not a tenant key: {key!r}")
+    try:
+        return _safe(match[1]), _safe(match[2])
+    except ValidationError as exc:
+        raise ValueError(f"not a tenant key: {key!r}") from exc
 
 
 def run_key(org_id: str, tenant_id: str, run_id: str) -> str:

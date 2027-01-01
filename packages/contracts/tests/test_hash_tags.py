@@ -16,6 +16,7 @@ BUILDERS: dict[str, Callable[..., str]] = {
     if not name.startswith("_")
     and fn.__module__ == keys.__name__
     and inspect.signature(fn).parameters
+    and inspect.signature(fn).return_annotation is str
 }
 
 

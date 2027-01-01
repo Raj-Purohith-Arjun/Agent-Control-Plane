@@ -24,6 +24,7 @@
 
 ### Fixed
 
+- A malformed key in Redis that matches a queue scan is skipped. It used to stop the worker for every tenant.
 - A run gets exactly one final event, and nothing is logged after it. Cancelling a run that already finished returns 409 and changes nothing; cancelling twice returns the cancelled run.
 - A cancel during a model call, or while a stalled run is being recovered, no longer stops the worker. If the API dies after saving a cancel, a worker adds the missing event once the run has been claimed.
 - Workers renew their lease while a step is running, not only between steps, and each worker process has its own ID.
