@@ -200,9 +200,13 @@ async def run_tool_with_telemetry(
     )
     in_doubt: SideEffectInDoubtError | None = None
     with telemetry.tool_span(
-        tenant_id=tenant_id, run_id=run_id, tool_name=call.name, call_id=call.id
+        org_id=org_id,
+        tenant_id=tenant_id,
+        run_id=run_id,
+        tool_name=call.name,
+        call_id=call.id,
     ) as t_span:
-        telemetry.record_tool_call(tenant_id=tenant_id)
+        telemetry.record_tool_call(org_id=org_id, tenant_id=tenant_id)
         try:
             result = await execute_tool(
                 redis,
@@ -243,6 +247,7 @@ async def call_llm_with_telemetry(
     llm: LLMClient,
     telemetry: RunTelemetry,
     *,
+    org_id: str,
     tenant_id: str,
     run_id: str,
     messages: Sequence[ChatMessage],
@@ -251,8 +256,8 @@ async def call_llm_with_telemetry(
     max_output_tokens: int,
 ) -> LLMResponse:
     """Invoke LLMClient inside a chat span and record inference metrics/tokens."""
-    with telemetry.chat_span(tenant_id=tenant_id, run_id=run_id) as span:
-        telemetry.record_inference_call(tenant_id=tenant_id)
+    with telemetry.chat_span(org_id=org_id, tenant_id=tenant_id, run_id=run_id) as span:
+        telemetry.record_inference_call(org_id=org_id, tenant_id=tenant_id)
         try:
             resp = await llm.complete(
                 messages,

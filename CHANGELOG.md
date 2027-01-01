@@ -13,7 +13,7 @@
 
 ### Added
 
-- Organizations: a level above tenants, so two organizations can use the same tenant name. Runs include `org_id`, and worker log lines do too.
+- Organizations: a level above tenants, so two organizations can use the same tenant name. Runs, worker log lines, spans and metrics include `org_id`.
 - Runs whose worker died are re-queued automatically once the lease expires, and another worker resumes from the last checkpoint. A run is taken over at most three times, then fails with `error`. Runs that were already stalled before upgrading are not picked up.
 
 ### Changed

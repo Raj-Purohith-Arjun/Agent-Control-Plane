@@ -61,6 +61,7 @@ class StepRunner:
         resp = await call_llm_with_telemetry(
             self.llm,
             self.telemetry,
+            org_id=org_id,
             tenant_id=tenant_id,
             run_id=run_id,
             messages=messages,

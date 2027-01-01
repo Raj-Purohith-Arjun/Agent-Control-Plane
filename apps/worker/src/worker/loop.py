@@ -72,7 +72,7 @@ class AgentRunner:
         started_at = self.clock()
         try:
             with self.telemetry.invoke_agent_span(
-                tenant_id=tenant_id, run_id=run_id
+                org_id=org_id, tenant_id=tenant_id, run_id=run_id
             ) as root_span:
                 async with self.leases.keep_alive(lease):
                     return await self._run_loop(
@@ -83,7 +83,7 @@ class AgentRunner:
                     )
         finally:
             self.telemetry.record_duration(
-                self.clock() - started_at, tenant_id=tenant_id
+                self.clock() - started_at, org_id=org_id, tenant_id=tenant_id
             )
             await self.leases.release_lease(lease)
 
