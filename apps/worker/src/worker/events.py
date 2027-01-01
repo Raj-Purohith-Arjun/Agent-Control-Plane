@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from contracts import (
     GENESIS_HASH,
+    TERMINAL_EVENT_TYPES,
     Event,
     EventType,
     canonical_json,
@@ -16,7 +17,10 @@ from contracts._types import utc_now
 from pydantic import JsonValue
 from redis.asyncio import Redis
 
-_APPEND_EVENT_SCRIPT = """
+# Sorted so the script text, and so its SHA, is the same in every process.
+_IS_TERMINAL = " or ".join(f"t == '{name}'" for name in sorted(TERMINAL_EVENT_TYPES))
+
+_APPEND_EVENT_SCRIPT = f"""
 local last = redis.call('XREVRANGE', KEYS[1], '+', '-', 'COUNT', 1)
 local next_seq = 1
 if #last > 0 then
@@ -24,7 +28,7 @@ if #last > 0 then
     for i = 1, #fields, 2 do
         if fields[i] == 'type' then
             local t = fields[i + 1]
-            if t == 'run.halted' or t == 'run.completed' or t == 'run.failed' or t == 'run.cancelled' then
+            if {_IS_TERMINAL} then
                 return -1
             end
             break
