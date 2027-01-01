@@ -32,6 +32,10 @@ function mintHs256(tenantId: string, secret: string, ttlSeconds = 86400): string
 }
 
 export async function GET() {
+  // Fail closed: anyone who reaches this route gets a working token for every demo tenant.
+  if (process.env.ENABLE_DEV_TOKENS !== "1" || process.env.NODE_ENV === "production") {
+    return new NextResponse(null, { status: 404 });
+  }
   const secret = (process.env.JWT_SECRET ?? "").trim();
   if (!secret) {
     return NextResponse.json(

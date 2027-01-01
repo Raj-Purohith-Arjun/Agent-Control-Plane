@@ -150,6 +150,14 @@ inside the API and wakes on an in-process event rather than polling Redis (Upsta
 500k commands a month). And there is no Docker socket, so the hosted demo exercises the
 control plane only. Codespaces can run the full Compose stack.
 
+The hosted console does not hand out tokens. `/api/dev-tokens` answers only when
+`ENABLE_DEV_TOKENS=1` and `NODE_ENV` is not `production`, and returns 404 otherwise; Compose
+sets the flag for local development. Leave it unset on any deployment, and paste a token into
+the console's token field instead. `scripts/dev_token.py` mints one when run with the
+deployment's `JWT_SECRET`.
+
+Compose publishes every port on `127.0.0.1` only, so nothing is reachable from your network.
+
 ## Development
 
 ```bash

@@ -5,6 +5,8 @@
 ### Breaking
 
 - The API refuses to start, and `scripts/dev_token.py` exits with an error, when `JWT_SECRET` is shorter than 32 bytes (RFC 7518 section 3.2).
+- `/api/dev-tokens` returns 404 unless `ENABLE_DEV_TOKENS=1` and `NODE_ENV` is not `production`. A hosted console no longer mints tokens; paste one into the token field.
+- Compose publishes every port on `127.0.0.1` only, so the stack is no longer reachable from other machines.
 - `docker-compose.yml` no longer supplies a default `JWT_SECRET`. Compose commands fail until it is set in `.env` or the environment.
 
 ### Added
@@ -13,6 +15,7 @@
 
 ### Changed
 
+- Compose passes the LLM provider, model and API keys from `.env` to the worker, keeps the console's packages in Docker volumes, and starts the API and worker once Redis is healthy.
 - A side-effecting tool is marked as started before it runs. If a worker dies before recording the outcome, the run fails with `error` instead of repeating it. Failed side effects are recorded too.
 - A resumed step reuses the model's recorded answer instead of asking again.
 
