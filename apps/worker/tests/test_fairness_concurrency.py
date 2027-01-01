@@ -39,6 +39,7 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 
 def _auth(tenant_id: str) -> dict[str, str]:
     token = mint_token(
+        org_id="org_1",
         tenant_id=tenant_id,
         scopes=["runs:read", "runs:write"],
         secret=SECRET,
@@ -108,7 +109,7 @@ async def test_three_tenants_concurrent_fairness_quotas_and_isolation(
         # 3. Worker recorded token usage per tenant into hourly quota keys
         win = tokens_window(datetime.now(UTC))
         for t in ("acme", "globex", "initech"):
-            used = await fake_redis.get(keys.quota_key(t, win))
+            used = await fake_redis.get(keys.quota_key("org_1", t, win))
             assert used is not None and int(used) > 0
 
         # 4. Zero cross-tenant event leakage
@@ -137,4 +138,6 @@ async def test_three_tenants_concurrent_fairness_quotas_and_isolation(
                 )
                 assert cross_run.status_code == 404
                 assert cross_ev.status_code == 404
-                assert await worker_events.list_events(other, state.run_id) == []
+                assert (
+                    await worker_events.list_events("org_1", other, state.run_id) == []
+                )

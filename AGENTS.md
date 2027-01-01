@@ -27,13 +27,14 @@ It is **not** another LLM tracing UI.
 
 ## Hard rules
 
-- Every Redis key is built in `keys.py` and prefixed `t:{tenant_id}:`. No exceptions, no inline key strings.
+- Three levels: organization → customer → run. `tenant_id` is the customer and the isolation unit; `org_id` comes only from the JWT, never from a request body or path.
+- Every Redis key is built in `keys.py` as `acp:{<org_id>}:t:<tenant_id>:...`, where the braces are a literal Redis Cluster hash tag. No exceptions, no inline key strings.
 - Every state write is a compare-and-set on `RunState.version` and carries the worker's fence token.
 - All tool inputs/outputs are Pydantic models with `model_config = ConfigDict(extra="forbid")`.
 - Side-effecting tools take an idempotency key that is the SHA-256 of canonical JSON `{run_id, step, tool, args}`. The model chooses the tool and args, so they are part of the key; its call id and text never are.
 - Async everywhere in Python (`redis.asyncio`, `httpx.AsyncClient`).
 - No secrets in the sandbox. Sandbox containers: `--network none`, read-only, non-root, resource-limited.
-- Cross-tenant reads return **404**, never 403 — a 403 leaks existence.
+- Cross-tenant and cross-organization reads return **404**, never 403 — a 403 leaks existence.
 - Every new behaviour ships with pytest tests. **Never delete or weaken an existing test to make it pass.**
 - Structured JSON logging with `run_id` and `tenant_id` on every line.
 - Files under 300 lines. No new dependency without a line in `CONTRIBUTING.md` saying why.

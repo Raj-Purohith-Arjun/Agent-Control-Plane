@@ -1,4 +1,4 @@
-"""Hard rule (AGENTS.md): only keys.py builds Redis keys under `t:{tenant_id}:`."""
+"""Hard rule (AGENTS.md): only keys.py builds Redis keys, all under `acp:{<org_id>}:`."""
 
 import ast
 import re
@@ -18,9 +18,10 @@ WEB_GLOBS = (
         for ext in ("ts", "tsx", "js", "mjs")
     ),
 )
-# A key literal at the start of a string, or quoted inside one (e.g. in Lua).
-_PYTHON_KEY = re.compile(r"""^t:|["']t:""")
-_WEB_KEY = re.compile(r"""["'`]t:""")
+# A key literal at the start of a string, or quoted inside one (e.g. in Lua). The
+# old `t:` prefix is still caught: such a key would have no organization.
+_PYTHON_KEY = re.compile(r"""^(?:acp|t):|["'](?:acp|t):""")
+_WEB_KEY = re.compile(r"""["'`](?:acp|t):""")
 
 
 def _python_violations(source: str) -> list[str]:
@@ -63,6 +64,11 @@ def test_only_keys_module_builds_tenant_key_literals() -> None:
     assert offenders == {}
 
 
+def test_every_key_literal_in_keys_module_starts_with_acp() -> None:
+    found = _python_violations(OWNER.read_text(encoding="utf-8"))
+    assert [v for v in found if not re.match(r"line \d+: ['\"]acp:\{", v)] == []
+
+
 def test_web_sources_build_no_tenant_key_literals() -> None:
     sources = _sources(WEB_GLOBS)
     assert sources
@@ -77,6 +83,12 @@ def test_web_sources_build_no_tenant_key_literals() -> None:
 @pytest.mark.parametrize(
     "source",
     [
+        'key = "acp:{demo}:t:acme:run:1"',
+        'key = f"acp:{{{org_id}}}:t:{tenant_id}:run:{run_id}"',
+        'key = "acp:{" + org_id + "}:t:" + tenant_id',
+        'key = "acp:{{{}}}:t:{}:queue".format(org_id, tenant_id)',
+        'key = b"acp:{demo}:t:acme:queue"',
+        "script = \"return redis.call('GET', 'acp:{' .. ARGV[1])\"",
         'key = "t:acme:run:1"',
         'key = f"t:{tenant_id}:run:{run_id}"',
         'key = "t:" + tenant_id',
@@ -94,6 +106,7 @@ def test_guard_flags_inline_key_literals(source: str) -> None:
     [
         "key = keys.run_key(tenant_id, run_id)",
         '"""Appends to t:{tenant}:run:{run_id}:events."""',
+        '"""Appends to acp:{<org_id>}:t:<tenant_id>:run:<run_id>:events."""',
         'message = f"{count}t: not a key"',
         'label = "result: ok"',
     ],

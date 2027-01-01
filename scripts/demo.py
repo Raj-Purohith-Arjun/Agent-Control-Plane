@@ -21,21 +21,23 @@ async def run_demo() -> None:
         if redis_url
         else fakeredis.aioredis.FakeRedis(decode_responses=True)
     )
+    org_id = "demo"
     tenant_id = "demo_tenant"
     run_id = "demo_run_1"
     try:
         with tempfile.TemporaryDirectory(prefix="agent-demo-") as tmp:
             state = RunState(
                 run_id=run_id,
+                org_id=org_id,
                 tenant_id=tenant_id,
                 config=RunConfig(max_steps=6),
             )
             await redis.hset(  # type: ignore[misc]
-                keys.run_key(tenant_id, run_id),
+                keys.run_key(org_id, tenant_id, run_id),
                 mapping={"state": state.model_dump_json(), "version": "0"},
             )
             events = WorkerEventStore(redis)  # type: ignore[arg-type]
-            await events.append_event(tenant_id, run_id, "run.queued")
+            await events.append_event(org_id, tenant_id, run_id, "run.queued")
 
             llm = ScriptedLLM(
                 [
@@ -85,12 +87,13 @@ async def run_demo() -> None:
                 tools=default_tools(Path(tmp)),
             )
             final = await runner.run(
+                org_id,
                 tenant_id,
                 run_id,
                 worker_id="demo-worker",
                 prompt="Compute 6 * 7 and write the result to answer.txt.",
             )
-            recorded = await events.list_events(tenant_id, run_id)
+            recorded = await events.list_events(org_id, tenant_id, run_id)
             print(
                 f"demo finished: status={final.status.value} "
                 f"steps={final.step} tokens={final.tokens_used} "

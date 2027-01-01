@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 
+const DEMO_ORG = "demo";
 const DEMO_TENANTS = ["acme", "globex", "initech"] as const;
 const DEFAULT_SCOPES = ["runs:read", "runs:write"];
 
@@ -18,6 +19,7 @@ function mintHs256(tenantId: string, secret: string, ttlSeconds = 86400): string
   const payload = b64url(
     JSON.stringify({
       sub: tenantId,
+      org_id: DEMO_ORG,
       tenant_id: tenantId,
       scopes: DEFAULT_SCOPES,
       iat: now,

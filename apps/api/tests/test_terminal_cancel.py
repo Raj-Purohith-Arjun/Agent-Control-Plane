@@ -35,6 +35,7 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 
 def _auth(tenant_id: str) -> dict[str, str]:
     token = mint_token(
+        org_id="org_1",
         tenant_id=tenant_id,
         scopes=["runs:read", "runs:write"],
         secret=SECRET,
@@ -54,12 +55,12 @@ async def test_api_cancel_then_worker_iteration_emits_single_run_cancelled(
 
         running = created.model_copy(update={"status": RunStatus.RUNNING, "version": 1})
         await fake_redis.hset(  # type: ignore[misc]
-            keys.run_key("acme", created.run_id),
+            keys.run_key("org_1", "acme", created.run_id),
             mapping={"state": running.model_dump_json(), "version": "1"},
         )
         store = EventStore(fake_redis)
         await store.append_event(
-            "acme", created.run_id, "run.started", {"prompt": "hi"}
+            "org_1", "acme", created.run_id, "run.started", {"prompt": "hi"}
         )
 
         cancel_resp = await client.post(
@@ -68,11 +69,13 @@ async def test_api_cancel_then_worker_iteration_emits_single_run_cancelled(
         assert cancel_resp.status_code == 200
 
     runner = AgentRunner(fake_redis, llm=ScriptedLLM([]))
-    final = await runner.run("acme", created.run_id, worker_id="w1", prompt="hi")
+    final = await runner.run(
+        "org_1", "acme", created.run_id, worker_id="w1", prompt="hi"
+    )
     assert final.status is RunStatus.CANCELLED
     assert final.halt_reason is HaltReason.CANCELLED
 
-    page = await store.list_events("acme", created.run_id, limit=50)
+    page = await store.list_events("org_1", "acme", created.run_id, limit=50)
     cancelled_events = [e for e in page.items if e.type == "run.cancelled"]
     assert len(cancelled_events) == 1
 
@@ -91,12 +94,14 @@ async def test_cancel_terminal_run_returns_409_and_cancelled_is_idempotent(
             update={"status": RunStatus.SUCCEEDED, "version": 1, "halt_reason": None}
         )
         await fake_redis.hset(  # type: ignore[misc]
-            keys.run_key("acme", s1.run_id),
+            keys.run_key("org_1", "acme", s1.run_id),
             mapping={"state": succeeded.model_dump_json(), "version": "1"},
         )
         store = EventStore(fake_redis)
-        await store.append_event("acme", s1.run_id, "run.completed")
-        before_count = await fake_redis.xlen(keys.run_events_key("acme", s1.run_id))
+        await store.append_event("org_1", "acme", s1.run_id, "run.completed")
+        before_count = await fake_redis.xlen(
+            keys.run_events_key("org_1", "acme", s1.run_id)
+        )
 
         resp_409 = await client.post(
             f"/v1/runs/{s1.run_id}/cancel", headers=_auth("acme")
@@ -105,7 +110,7 @@ async def test_cancel_terminal_run_returns_409_and_cancelled_is_idempotent(
         after_get = await client.get(f"/v1/runs/{s1.run_id}", headers=_auth("acme"))
         assert RunState.model_validate(after_get.json()).status is RunStatus.SUCCEEDED
         assert (
-            await fake_redis.xlen(keys.run_events_key("acme", s1.run_id))
+            await fake_redis.xlen(keys.run_events_key("org_1", "acme", s1.run_id))
             == before_count
         )
 
@@ -122,7 +127,7 @@ async def test_cancel_terminal_run_returns_409_and_cancelled_is_idempotent(
         assert first_cancel.status_code == 200
         first_state = RunState.model_validate(first_cancel.json())
         events_after_first = await fake_redis.xlen(
-            keys.run_events_key("acme", s2.run_id)
+            keys.run_events_key("org_1", "acme", s2.run_id)
         )
 
         second_cancel = await client.post(
@@ -132,6 +137,6 @@ async def test_cancel_terminal_run_returns_409_and_cancelled_is_idempotent(
         second_state = RunState.model_validate(second_cancel.json())
         assert second_state == first_state
         assert (
-            await fake_redis.xlen(keys.run_events_key("acme", s2.run_id))
+            await fake_redis.xlen(keys.run_events_key("org_1", "acme", s2.run_id))
             == events_after_first
         )

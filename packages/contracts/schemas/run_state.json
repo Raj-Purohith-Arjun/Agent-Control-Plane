@@ -83,6 +83,11 @@
       ],
       "default": null
     },
+    "org_id": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Org Id",
+      "type": "string"
+    },
     "prompt": {
       "anyOf": [
         {
@@ -135,6 +140,7 @@
   },
   "required": [
     "run_id",
+    "org_id",
     "tenant_id"
   ],
   "title": "RunState",

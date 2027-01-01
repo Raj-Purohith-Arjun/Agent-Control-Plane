@@ -13,4 +13,4 @@ Outline the API/contract/telemetry changes and any new dependencies (if any).
 
 ## Acceptance criteria
 - [ ] Unit / integration tests
-- [ ] No weakening of tenant isolation (`t:{tenant_id}:`, `404` cross-tenant)
+- [ ] No weakening of tenant isolation (`acp:{<org_id>}:t:<tenant_id>:`, `404` cross-tenant and cross-organization)

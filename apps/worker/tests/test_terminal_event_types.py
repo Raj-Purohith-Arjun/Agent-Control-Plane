@@ -13,7 +13,7 @@ from api.events import EventStore
 from contracts import TERMINAL_EVENT_TYPES, EventType, keys
 from worker.events import EventStreamClosedError, WorkerEventStore
 
-STREAM = keys.run_events_key("acme", "run_1")
+STREAM = keys.run_events_key("org_1", "acme", "run_1")
 NON_TERMINAL = sorted(set(get_args(EventType)) - TERMINAL_EVENT_TYPES)
 
 both_stores = pytest.mark.parametrize("store_type", [WorkerEventStore, EventStore])
@@ -47,12 +47,12 @@ async def test_append_after_terminal_type_is_rejected(
     terminal_type: EventType,
 ) -> None:
     store = store_type(fake_redis)
-    await store.append_event("acme", "run_1", "run.queued")
-    await store.append_event("acme", "run_1", terminal_type)
+    await store.append_event("org_1", "acme", "run_1", "run.queued")
+    await store.append_event("org_1", "acme", "run_1", terminal_type)
     assert await fake_redis.xlen(STREAM) == 2
 
     with pytest.raises(EventStreamClosedError):
-        await store.append_event("acme", "run_1", "step.started", {"step": 1})
+        await store.append_event("org_1", "acme", "run_1", "step.started", {"step": 1})
 
     assert await fake_redis.xlen(STREAM) == 2
 
@@ -65,9 +65,11 @@ async def test_append_after_non_terminal_type_is_allowed(
     last_type: EventType,
 ) -> None:
     store = store_type(fake_redis)
-    await store.append_event("acme", "run_1", last_type)
+    await store.append_event("org_1", "acme", "run_1", last_type)
 
-    event = await store.append_event("acme", "run_1", "step.started", {"step": 1})
+    event = await store.append_event(
+        "org_1", "acme", "run_1", "step.started", {"step": 1}
+    )
 
     assert event.seq == 2
     assert await fake_redis.xlen(STREAM) == 2
@@ -83,9 +85,9 @@ async def test_type_added_to_terminal_event_types_closes_the_stream(
     )
     module = _fresh_worker_events()
     store = module.WorkerEventStore(fake_redis)
-    await store.append_event("acme", "run_1", added)
+    await store.append_event("org_1", "acme", "run_1", added)
 
     with pytest.raises(module.EventStreamClosedError):
-        await store.append_event("acme", "run_1", "step.started", {"step": 1})
+        await store.append_event("org_1", "acme", "run_1", "step.started", {"step": 1})
 
     assert await fake_redis.xlen(STREAM) == 1

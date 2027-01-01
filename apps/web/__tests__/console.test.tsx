@@ -48,6 +48,7 @@ describe("TelemetryConsole", () => {
   it("switches tenant, creates a run, streams SSE graph growth, and renders halt banner", async () => {
     const initialRun: RunState = {
       run_id: "run_console_1",
+      org_id: "demo",
       tenant_id: "globex",
       status: "queued",
       halt_reason: null,

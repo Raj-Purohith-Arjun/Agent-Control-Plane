@@ -13,22 +13,25 @@ from pydantic import ValidationError
 
 
 class TenantContext(ContractModel):
+    org_id: SafeId
     tenant_id: SafeId
     scopes: tuple[str, ...] = ()
 
 
 def mint_token(
     *,
+    org_id: str,
     tenant_id: str,
     scopes: Sequence[str],
     secret: str,
     exp: int | None = None,
     ttl_s: int = 3600,
 ) -> str:
-    """Mint an HS256 JWT for a tenant and scope list."""
+    """Mint an HS256 JWT for an organization's tenant and scope list."""
     now = int(time.time())
     payload: dict[str, Any] = {
         "sub": tenant_id,
+        "org_id": org_id,
         "tenant_id": tenant_id,
         "scopes": list(scopes),
         "iat": now,
@@ -63,12 +66,14 @@ def decode_token(token: str, secret: str) -> TenantContext:
     ):
         raise unauthorized
 
+    raw_org = payload.get("org_id")
     raw_tenant = payload.get("tenant_id")
-    if not isinstance(raw_tenant, str):
+    if not isinstance(raw_org, str) or not isinstance(raw_tenant, str):
         raise unauthorized
 
     try:
         return TenantContext(
+            org_id=raw_org,
             tenant_id=raw_tenant,
             scopes=tuple(raw_scopes),
         )

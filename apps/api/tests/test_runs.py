@@ -34,6 +34,7 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 
 def _auth(tenant_id: str, scopes: list[str] | None = None) -> dict[str, str]:
     token = mint_token(
+        org_id="org_1",
         tenant_id=tenant_id,
         scopes=["runs:read", "runs:write"] if scopes is None else scopes,
         secret=SECRET,
@@ -66,7 +67,7 @@ async def test_create_and_get_run_enqueues_to_tenant_stream(
         assert get_resp.status_code == 200
         assert RunState.model_validate(get_resp.json()) == created
 
-    entries = await fake_redis.xrange(keys.tenant_queue_key("acme"))
+    entries = await fake_redis.xrange(keys.tenant_queue_key("org_1", "acme"))
     assert entries is not None
     assert len(entries) == 1
     assert entries[0][1] is not None
@@ -86,8 +87,8 @@ async def test_create_run_idempotency_key_returns_original_run_once(
     assert first.status_code == 201
     assert second.status_code in (200, 201)
     assert second.json()["run_id"] == first.json()["run_id"]
-    assert await fake_redis.xlen(keys.tenant_queue_key("acme")) == 1
-    assert await fake_redis.zcard(keys.tenant_runs_key("acme")) == 1
+    assert await fake_redis.xlen(keys.tenant_queue_key("org_1", "acme")) == 1
+    assert await fake_redis.zcard(keys.tenant_runs_key("org_1", "acme")) == 1
 
 
 async def test_concurrent_create_run_same_idempotency_key_is_atomic(
@@ -104,8 +105,8 @@ async def test_concurrent_create_run_same_idempotency_key_is_atomic(
 
     assert {r1.status_code, r2.status_code} <= {200, 201}
     assert r1.json()["run_id"] == r2.json()["run_id"]
-    assert await fake_redis.xlen(keys.tenant_queue_key("acme")) == 1
-    assert await fake_redis.zcard(keys.tenant_runs_key("acme")) == 1
+    assert await fake_redis.xlen(keys.tenant_queue_key("org_1", "acme")) == 1
+    assert await fake_redis.zcard(keys.tenant_runs_key("org_1", "acme")) == 1
 
 
 async def test_list_runs_paginates_with_cursor_and_isolates_tenant(
@@ -181,14 +182,15 @@ async def test_concurrent_cancel_and_step_write_cas_single_winner(
     fake_redis: fakeredis.aioredis.FakeRedis,
 ) -> None:
     store = RunStore(fake_redis)  # type: ignore[arg-type]
-    state, _ = await store.create_run("acme", RunConfig())
+    state, _ = await store.create_run("org_1", "acme", RunConfig())
     assert state.version == 0
 
     async def do_cancel() -> RunState:
-        return await store.cancel_run("acme", state.run_id, expected_version=0)
+        return await store.cancel_run("org_1", "acme", state.run_id, expected_version=0)
 
     async def do_step() -> RunState:
         return await store.update_run_cas(
+            "org_1",
             "acme",
             state.run_id,
             expected_version=0,
@@ -205,7 +207,7 @@ async def test_concurrent_cancel_and_step_write_cas_single_winner(
     assert len(losers) == 1
     assert winners[0].version == 1
 
-    persisted = await store.get_run("acme", state.run_id)
+    persisted = await store.get_run("org_1", "acme", state.run_id)
     assert persisted == winners[0]
 
 

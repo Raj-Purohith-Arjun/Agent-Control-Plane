@@ -41,9 +41,9 @@ async def test_raising_tool_emits_tool_error_and_run_continues(
     exc: Exception, expected_error: str
 ) -> None:
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    state = RunState(run_id="run_1", tenant_id="acme")
+    state = RunState(run_id="run_1", org_id="org_1", tenant_id="acme")
     await redis.hset(  # type: ignore[misc]
-        keys.run_key("acme", "run_1"),
+        keys.run_key("org_1", "acme", "run_1"),
         mapping={"state": state.model_dump_json(), "version": "0"},
     )
     llm = ScriptedLLM(
@@ -64,8 +64,8 @@ async def test_raising_tool_emits_tool_error_and_run_continues(
     )
     try:
         runner = AgentRunner(redis, llm=llm, tools=[RaisingTool(exc)])  # type: ignore[list-item]
-        final = await runner.run("acme", "run_1", worker_id="w1", prompt="go")
-        events = await WorkerEventStore(redis).list_events("acme", "run_1")
+        final = await runner.run("org_1", "acme", "run_1", worker_id="w1", prompt="go")
+        events = await WorkerEventStore(redis).list_events("org_1", "acme", "run_1")
     finally:
         await redis.aclose()
 

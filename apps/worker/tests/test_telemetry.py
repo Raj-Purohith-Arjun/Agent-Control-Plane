@@ -84,12 +84,14 @@ async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
 
 
 async def _seed_run(redis: fakeredis.aioredis.FakeRedis) -> None:
-    state = RunState(run_id="run_otel_1", tenant_id="acme")
+    state = RunState(run_id="run_otel_1", org_id="org_1", tenant_id="acme")
     await redis.hset(  # type: ignore[misc]
-        keys.run_key("acme", "run_otel_1"),
+        keys.run_key("org_1", "acme", "run_otel_1"),
         mapping={"state": state.model_dump_json(), "version": "0"},
     )
-    await WorkerEventStore(redis).append_event("acme", "run_otel_1", "run.queued")  # type: ignore[arg-type]
+    await WorkerEventStore(redis).append_event(
+        "org_1", "acme", "run_otel_1", "run.queued"
+    )  # type: ignore[arg-type]
 
 
 async def test_full_run_emits_nested_genai_span_tree_and_metrics(
@@ -134,7 +136,7 @@ async def test_full_run_emits_nested_genai_span_tree_and_metrics(
         tools=[EchoTool()],
         telemetry=telemetry,
     )
-    final = await runner.run("acme", "run_otel_1", worker_id="w1", prompt="hi")
+    final = await runner.run("org_1", "acme", "run_otel_1", worker_id="w1", prompt="hi")
     assert final.status is RunStatus.SUCCEEDED
 
     spans = exporter.get_finished_spans()
@@ -219,7 +221,9 @@ async def test_llm_error_sets_error_type_on_chat_and_root_spans(
         tools=[EchoTool()],
         telemetry=telemetry,
     )
-    final = await runner.run("acme", "run_otel_1", worker_id="w1", prompt="fail")
+    final = await runner.run(
+        "org_1", "acme", "run_otel_1", worker_id="w1", prompt="fail"
+    )
     assert final.status is RunStatus.FAILED
 
     spans = exporter.get_finished_spans()

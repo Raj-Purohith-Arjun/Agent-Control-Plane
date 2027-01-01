@@ -53,7 +53,7 @@ return 1
 
 
 class RunNotFoundError(Exception):
-    """Raised when a run does not exist or belongs to another tenant."""
+    """Raised when a run does not exist or belongs to another tenant or organization."""
 
 
 class StaleFenceError(Exception):
@@ -73,6 +73,7 @@ class RunAlreadyLeasedError(RuntimeError):
 
 
 class Lease(ContractModel):
+    org_id: SafeId
     tenant_id: SafeId
     run_id: SafeId
     worker_id: SafeId
@@ -95,6 +96,7 @@ class LeaseManager:
 
     async def claim_run(
         self,
+        org_id: str,
         tenant_id: str,
         run_id: str,
         *,
@@ -106,8 +108,8 @@ class LeaseManager:
             await self.redis.eval(  # type: ignore[misc]
                 _CLAIM_SCRIPT,
                 2,
-                keys.lease_key(tenant_id, run_id),
-                keys.fence_key(tenant_id, run_id),
+                keys.lease_key(org_id, tenant_id, run_id),
+                keys.fence_key(org_id, tenant_id, run_id),
                 worker_id,
                 str(ttl_ms),
             ),
@@ -115,6 +117,7 @@ class LeaseManager:
         if not fence_token:
             return None
         return Lease(
+            org_id=org_id,
             tenant_id=tenant_id,
             run_id=run_id,
             worker_id=worker_id,
@@ -129,7 +132,7 @@ class LeaseManager:
             await self.redis.eval(  # type: ignore[misc]
                 _RENEW_SCRIPT,
                 1,
-                keys.lease_key(lease.tenant_id, lease.run_id),
+                keys.lease_key(lease.org_id, lease.tenant_id, lease.run_id),
                 lease.worker_id,
                 str(target_ttl),
             ),
@@ -162,16 +165,16 @@ class LeaseManager:
             await self.redis.eval(  # type: ignore[misc]
                 _RELEASE_SCRIPT,
                 1,
-                keys.lease_key(lease.tenant_id, lease.run_id),
+                keys.lease_key(lease.org_id, lease.tenant_id, lease.run_id),
                 lease.worker_id,
             ),
         )
         return bool(released)
 
-    async def get_run(self, tenant_id: str, run_id: str) -> RunState:
+    async def get_run(self, org_id: str, tenant_id: str, run_id: str) -> RunState:
         safe_run_id = _valid_run_id(run_id)
         raw = await self.redis.hget(  # type: ignore[misc]
-            keys.run_key(tenant_id, safe_run_id), "state"
+            keys.run_key(org_id, tenant_id, safe_run_id), "state"
         )
         if raw is None:
             raise RunNotFoundError(safe_run_id)
@@ -185,7 +188,7 @@ class LeaseManager:
         updater: Callable[[RunState], RunState],
     ) -> RunState:
         stored_fence_raw = await self.redis.get(
-            keys.fence_key(lease.tenant_id, lease.run_id)
+            keys.fence_key(lease.org_id, lease.tenant_id, lease.run_id)
         )
         stored_fence = int(stored_fence_raw) if stored_fence_raw is not None else 0
         if lease.fence_token < stored_fence:
@@ -193,7 +196,7 @@ class LeaseManager:
                 f"fence {lease.fence_token} < stored fence {stored_fence}"
             )
 
-        current = await self.get_run(lease.tenant_id, lease.run_id)
+        current = await self.get_run(lease.org_id, lease.tenant_id, lease.run_id)
         if current.version != expected_version:
             raise StaleVersionError(
                 f"expected version {expected_version}, found {current.version}"
@@ -209,8 +212,8 @@ class LeaseManager:
             await self.redis.eval(  # type: ignore[misc]
                 _FENCED_CAS_SCRIPT,
                 2,
-                keys.run_key(lease.tenant_id, lease.run_id),
-                keys.fence_key(lease.tenant_id, lease.run_id),
+                keys.run_key(lease.org_id, lease.tenant_id, lease.run_id),
+                keys.fence_key(lease.org_id, lease.tenant_id, lease.run_id),
                 str(lease.fence_token),
                 str(expected_version),
                 next_state.model_dump_json(),

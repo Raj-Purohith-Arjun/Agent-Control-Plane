@@ -43,6 +43,7 @@ def sample_instances() -> list[BaseModel]:
         RunConfig(),
         RunState(
             run_id="run_1",
+            org_id="org_1",
             tenant_id="acme",
             status=RunStatus.HALTED,
             halt_reason=HaltReason.MAX_STEPS,
@@ -139,8 +140,8 @@ def test_run_state_rejects_invalid_halt_reason() -> None:
 
 
 def test_run_state_defaults_are_fresh_per_instance() -> None:
-    a = RunState(run_id="run_a", tenant_id="acme")
-    b = RunState(run_id="run_b", tenant_id="acme")
+    a = RunState(run_id="run_a", org_id="org_1", tenant_id="acme")
+    b = RunState(run_id="run_b", org_id="org_1", tenant_id="acme")
     assert a.status is RunStatus.QUEUED
     assert a.version == 0
     assert a.halt_reason is None
@@ -150,12 +151,14 @@ def test_run_state_defaults_are_fresh_per_instance() -> None:
 
 def test_run_state_rejects_negative_version() -> None:
     with pytest.raises(ValidationError):
-        RunState(run_id="run_1", tenant_id="acme", version=-1)
+        RunState(run_id="run_1", org_id="org_1", tenant_id="acme", version=-1)
 
 
 def test_halted_run_requires_halt_reason() -> None:
     with pytest.raises(ValidationError, match="halt_reason"):
-        RunState(run_id="run_1", tenant_id="acme", status=RunStatus.HALTED)
+        RunState(
+            run_id="run_1", org_id="org_1", tenant_id="acme", status=RunStatus.HALTED
+        )
 
 
 @pytest.mark.parametrize(
@@ -165,6 +168,7 @@ def test_active_or_succeeded_run_rejects_halt_reason(status: RunStatus) -> None:
     with pytest.raises(ValidationError, match="halt_reason"):
         RunState(
             run_id="run_1",
+            org_id="org_1",
             tenant_id="acme",
             status=status,
             halt_reason=HaltReason.ERROR,
@@ -174,7 +178,7 @@ def test_active_or_succeeded_run_rejects_halt_reason(status: RunStatus) -> None:
 @pytest.mark.parametrize("tenant_id", ["", "acme:evil", "a b", "x" * 65, "t:*"])
 def test_tenant_id_must_be_safe_for_redis_key_prefix(tenant_id: str) -> None:
     with pytest.raises(ValidationError):
-        RunState(run_id="run_1", tenant_id=tenant_id)
+        RunState(run_id="run_1", org_id="org_1", tenant_id=tenant_id)
     with pytest.raises(ValidationError):
         Event(seq=0, run_id="run_1", tenant_id=tenant_id, type="run.started")
 
@@ -182,7 +186,7 @@ def test_tenant_id_must_be_safe_for_redis_key_prefix(tenant_id: str) -> None:
 def test_naive_datetimes_are_rejected() -> None:
     naive = datetime(2026, 1, 2, 3, 4, 5)  # noqa: DTZ001
     with pytest.raises(ValidationError, match="timezone"):
-        RunState(run_id="run_1", tenant_id="acme", created_at=naive)
+        RunState(run_id="run_1", org_id="org_1", tenant_id="acme", created_at=naive)
     with pytest.raises(ValidationError, match="timezone"):
         Event(seq=0, run_id="run_1", tenant_id="acme", type="run.started", ts=naive)
 
@@ -190,7 +194,7 @@ def test_naive_datetimes_are_rejected() -> None:
 def test_aware_datetimes_are_normalised_to_utc() -> None:
     ist = timezone(timedelta(hours=5, minutes=30))
     local = datetime(2026, 1, 2, 8, 34, 5, tzinfo=ist)
-    state = RunState(run_id="run_1", tenant_id="acme", created_at=local)
+    state = RunState(run_id="run_1", org_id="org_1", tenant_id="acme", created_at=local)
     event = Event(seq=0, run_id="run_1", tenant_id="acme", type="run.started", ts=local)
     assert state.created_at == NOW
     assert state.created_at.utcoffset() == timedelta(0)
@@ -198,7 +202,7 @@ def test_aware_datetimes_are_normalised_to_utc() -> None:
 
 
 def test_default_timestamps_are_utc() -> None:
-    state = RunState(run_id="run_1", tenant_id="acme")
+    state = RunState(run_id="run_1", org_id="org_1", tenant_id="acme")
     event = Event(seq=0, run_id="run_1", tenant_id="acme", type="run.started")
     assert state.created_at.utcoffset() == timedelta(0)
     assert state.updated_at.utcoffset() == timedelta(0)

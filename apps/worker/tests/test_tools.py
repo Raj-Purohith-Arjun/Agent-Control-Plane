@@ -114,9 +114,11 @@ async def test_side_effecting_tool_idempotency_replay_and_key_uniqueness(
     fake_redis: fakeredis.aioredis.FakeRedis,
     tmp_path: Path,
 ) -> None:
-    state = RunState(run_id="run_1", tenant_id="acme", status=RunStatus.RUNNING)
+    state = RunState(
+        run_id="run_1", org_id="org_1", tenant_id="acme", status=RunStatus.RUNNING
+    )
     await fake_redis.hset(  # type: ignore[misc]
-        keys.run_key("acme", "run_1"),
+        keys.run_key("org_1", "acme", "run_1"),
         mapping={"state": state.model_dump_json(), "version": "0"},
     )
 
@@ -131,6 +133,7 @@ async def test_side_effecting_tool_idempotency_replay_and_key_uniqueness(
     r1 = await execute_tool(
         fake_redis,  # type: ignore[arg-type]
         tools,
+        org_id="org_1",
         tenant_id="acme",
         run_id="run_1",
         step=1,
@@ -145,6 +148,7 @@ async def test_side_effecting_tool_idempotency_replay_and_key_uniqueness(
     r2 = await execute_tool(
         fake_redis,  # type: ignore[arg-type]
         tools,
+        org_id="org_1",
         tenant_id="acme",
         run_id="run_1",
         step=1,
@@ -158,6 +162,7 @@ async def test_side_effecting_tool_idempotency_replay_and_key_uniqueness(
     r3 = await execute_tool(
         fake_redis,  # type: ignore[arg-type]
         tools,
+        org_id="org_1",
         tenant_id="acme",
         run_id="run_1",
         step=2,

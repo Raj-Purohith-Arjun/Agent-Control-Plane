@@ -70,10 +70,13 @@ flowchart LR
 
 ## What it guarantees
 
-**Tenant isolation.** Every Redis key is built in one module and prefixed `t:{tenant_id}:`;
-a test greps the codebase to keep it that way. Reading another tenant's run returns 404,
-not 403, so existence does not leak. Three tenants running concurrently is a test, not a
-claim.
+**Tenant isolation.** An organization has customers (`tenant_id`), and customers have runs. Every
+Redis key is built in one module as `acp:{<org_id>}:t:<tenant_id>:...`; a test greps the codebase
+to keep it that way. Both ids come from the signed token. Reading another tenant's or
+organization's run returns 404, not 403, so existence does not leak. Three organizations using the
+same three tenant names concurrently is a test, not a claim. The braces are a Redis Cluster hash
+tag, which puts each organization on one shard —
+[ADR 0006](docs/adr/0006-organization-level-and-hash-tagged-keyspace.md) covers that trade-off.
 
 **Budgets that actually stop a run.** Steps, wall-clock, tokens and repeated-action loops
 are each enforced, and each terminal state records which limit was hit. Every halt reason

@@ -43,4 +43,17 @@ describe("GET /api/dev-tokens", () => {
     const { tokens } = (await response.json()) as { tokens: Record<string, string> };
     expect(Object.keys(tokens).sort()).toEqual(["acme", "globex", "initech"]);
   });
+
+  it("mints every demo tenant into the demo organization", async () => {
+    const { tokens } = (await (await GET()).json()) as { tokens: Record<string, string> };
+    const claims = Object.entries(tokens).map(([tenant, token]) => {
+      const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+      return [tenant, payload.org_id, payload.tenant_id];
+    });
+    expect(claims).toEqual([
+      ["acme", "demo", "acme"],
+      ["globex", "demo", "globex"],
+      ["initech", "demo", "initech"],
+    ]);
+  });
 });
