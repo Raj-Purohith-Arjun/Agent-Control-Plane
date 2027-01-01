@@ -28,7 +28,7 @@ It is **not** another LLM tracing UI.
 ## Hard rules
 
 - Three levels: organization → customer → run. `tenant_id` is the customer and the isolation unit; `org_id` comes only from a verified JWT or organization API key, never from a request body or path.
-- Every Redis key is built in `keys.py` as `acp:{<org_id>}:t:<tenant_id>:...`, where the braces are a literal Redis Cluster hash tag. The only keys without a tenant are an organization's API keys, `acp:{<org_id>}:api_key...`. No other exceptions, no inline key strings.
+- Every Redis key is built in `keys.py` as `acp:{<org_id>}:t:<tenant_id>:...`, where the braces are a literal Redis Cluster hash tag. The only keys without a tenant belong to the organization: its API keys, `acp:{<org_id>}:api_key...`, its budgets, `acp:{<org_id>}:budget:<yyyy-mm>`, and budget reservations, `acp:{<org_id>}:res:<res_id>` and `acp:{<org_id>}:res-expiry`. No other exceptions, no inline key strings.
 - Each route accepts one type of credential (console token, organization key or run token) and returns 401 for the others. Credentials never appear in logs, errors or spans. See ADR 0007.
 - Every state write is a compare-and-set on `RunState.version` and carries the worker's fence token.
 - All tool inputs/outputs are Pydantic models with `model_config = ConfigDict(extra="forbid")`.
