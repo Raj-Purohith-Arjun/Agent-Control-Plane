@@ -44,3 +44,10 @@ class Tool[InT: BaseModel, OutT: BaseModel](Protocol):
     def side_effecting(self) -> bool: ...
 
     async def run(self, args: InT) -> OutT: ...
+
+
+@runtime_checkable
+class RunScopedTool[InT: BaseModel, OutT: BaseModel](Tool[InT, OutT], Protocol):
+    """A tool that touches the filesystem and must be bound to a run before use."""
+
+    def for_run(self, org_id: str, tenant_id: str, run_id: str) -> Tool[InT, OutT]: ...
