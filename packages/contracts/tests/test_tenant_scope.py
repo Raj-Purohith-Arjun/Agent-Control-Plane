@@ -11,8 +11,14 @@ BUILDERS: dict[str, Callable[..., str]] = {
     for name, fn in inspect.getmembers(keys, inspect.isfunction)
     if name.endswith("_key")
     and fn.__module__ == keys.__name__
-    # Has no tenant to read back; test_keys.py checks that parsing rejects it.
-    and name != "org_api_key"
+    # These have no tenant to read back; test_keys.py checks that parsing rejects them.
+    and name
+    not in {
+        "org_api_key",
+        "org_budget_key",
+        "reservation_key",
+        "reservation_expiry_key",
+    }
 }
 
 

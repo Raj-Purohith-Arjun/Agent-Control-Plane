@@ -22,7 +22,13 @@ PUBLIC_KEY_FUNCTIONS: list[tuple[str, Callable[..., str], int]] = [
 ]
 
 # These belong to an organization and to no customer, so they have no `:t:` part.
-ORG_KEY_FUNCTIONS = {"org_api_key", "org_api_key_index"}
+ORG_KEY_FUNCTIONS = {
+    "org_api_key",
+    "org_api_key_index",
+    "org_budget_key",
+    "reservation_key",
+    "reservation_expiry_key",
+}
 
 
 def _generate_safe_ids(seed: int = 42, count: int = 40) -> list[str]:
@@ -51,6 +57,11 @@ def test_public_key_functions_cover_expected_keyspace() -> None:
         "idempotency_key",
         "org_api_key",
         "org_api_key_index",
+        "org_budget_key",
+        "tenant_budget_key",
+        "run_budget_key",
+        "reservation_key",
+        "reservation_expiry_key",
     }
 
 
@@ -72,7 +83,12 @@ def test_org_level_keys_cannot_be_confused_with_tenant_keys() -> None:
     digest = "a" * 64
     built = {keys.org_api_key("org_1", digest), keys.org_api_key_index("org_1")}
     assert built == {f"acp:{{org_1}}:api_key:{digest}", "acp:{org_1}:api_keys"}
-    for key in built:
+    ledger = {
+        keys.org_budget_key("org_1", "2027-01"),
+        keys.reservation_key("org_1", "res_1"),
+        keys.reservation_expiry_key("org_1"),
+    }
+    for key in built | ledger:
         with pytest.raises(ValueError, match="not a tenant key"):
             keys.parse_tenant_scope(key)
     for crafted in ("x:t:acme:run:1", "x}", "x*", ""):
@@ -82,6 +98,22 @@ def test_org_level_keys_cannot_be_confused_with_tenant_keys() -> None:
             keys.org_api_key(crafted, digest)
         with pytest.raises(ValidationError):
             keys.org_api_key_index(crafted)
+
+
+def test_ledger_key_formats_match_contract() -> None:
+    prefix = "acp:{org_1}"
+    month = "2027-01"
+    assert keys.org_budget_key("org_1", month) == f"{prefix}:budget:2027-01"
+    assert (
+        keys.tenant_budget_key("org_1", "acme", month)
+        == f"{prefix}:t:acme:budget:2027-01"
+    )
+    assert (
+        keys.run_budget_key("org_1", "acme", "run_1")
+        == f"{prefix}:t:acme:run:run_1:budget"
+    )
+    assert keys.reservation_key("org_1", "res_1") == f"{prefix}:res:res_1"
+    assert keys.reservation_expiry_key("org_1") == f"{prefix}:res-expiry"
 
 
 def test_tenant_queue_scan_pattern() -> None:

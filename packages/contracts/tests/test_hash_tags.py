@@ -11,7 +11,20 @@ from pydantic import ValidationError
 
 ORG_IDS = ["a", "demo", "org_01", "t-99", "t", "acp", "-", "_", "Z" * 64]
 # These belong to an organization and to no customer.
-ORG_BUILDERS = {"org_api_key", "org_api_key_index"}
+ORG_BUILDERS = {
+    "org_api_key",
+    "org_api_key_index",
+    "org_budget_key",
+    "reservation_key",
+    "reservation_expiry_key",
+}
+LEDGER_BUILDERS = {
+    "org_budget_key",
+    "tenant_budget_key",
+    "run_budget_key",
+    "reservation_key",
+    "reservation_expiry_key",
+}
 BUILDERS: dict[str, Callable[..., str]] = {
     name: fn
     for name, fn in inspect.getmembers(keys, inspect.isfunction)
@@ -65,6 +78,16 @@ def test_all_keys_of_one_org_share_a_cluster_slot(org_id: str) -> None:
         for name, key in _build_all(org_id, tenant_id, other).items()
     }
     assert slots == dict.fromkeys(BUILDERS, expected)
+
+
+def test_the_five_ledger_keys_share_the_org_hash_tag() -> None:
+    # One script takes all five, so Redis Cluster needs them in one slot (ADR 0008).
+    built = _build_all("north", "acme", "x1")
+    assert set(built) >= LEDGER_BUILDERS
+    ledger = {built[name] for name in LEDGER_BUILDERS}
+    assert len(ledger) == 5
+    assert all(key.startswith("acp:{north}:") for key in ledger)
+    assert len({_cluster_slot(key) for key in ledger}) == 1
 
 
 def test_same_tenant_and_run_in_two_orgs_never_share_a_key() -> None:

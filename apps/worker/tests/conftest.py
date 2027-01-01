@@ -1,11 +1,14 @@
 import ipaddress
 import json
 import socket
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable, Generator
 from pathlib import Path
 from typing import Any
 
+import fakeredis.aioredis
 import pytest
+from redis.asyncio import Redis, from_url
+from redis_support import redis_container
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -49,3 +52,24 @@ def load_fixture() -> Callable[[str], dict[str, Any]]:
         return data
 
     return _load
+
+
+@pytest.fixture(scope="session")
+def redis8_url() -> Generator[str]:
+    with redis_container() as url:
+        yield url
+
+
+@pytest.fixture(params=["fakeredis", "redis8"])
+async def any_redis(request: pytest.FixtureRequest) -> AsyncGenerator[Redis]:
+    """An empty Redis: once as fakeredis, once as the real Redis 8."""
+    if request.param == "fakeredis":
+        redis: Redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    else:
+        url = request.getfixturevalue("redis8_url")
+        redis = from_url(url, decode_responses=True)
+        await redis.flushdb()
+    try:
+        yield redis
+    finally:
+        await redis.aclose()

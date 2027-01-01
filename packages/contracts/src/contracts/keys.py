@@ -1,10 +1,10 @@
 """Single source of truth for Redis key construction.
 
 Every Redis key in the platform MUST be built through this module, so each one is
-`acp:{<org_id>}:t:<tenant_id>:...` with both ids checked by `SafeId`. Only an
-organization's API keys have no tenant: they are `acp:{<org_id>}:api_key...`. The braces are
-literal: they are the Redis Cluster hash tag that keeps an organization's keys in
-one slot, which multi-key Lua scripts need (see ADR 0006).
+`acp:{<org_id>}:t:<tenant_id>:...` with both ids checked by `SafeId`. Only keys that
+belong to the organization itself have no tenant: its API keys, its budgets and the
+ledger's reservations. The braces are literal: they are the Redis Cluster hash tag that
+keeps an organization's keys in one slot, which multi-key Lua scripts need (see ADR 0006).
 """
 
 import re
@@ -121,3 +121,28 @@ def org_api_key(org_id: str, digest: str) -> str:
 def org_api_key_index(org_id: str) -> str:
     """Return the Redis hash key mapping an organization's key ids to digests."""
     return f"{_org_prefix(org_id)}:api_keys"
+
+
+def org_budget_key(org_id: str, month: str) -> str:
+    """Return the Redis hash key for an organization's budget in a `yyyy-mm` month."""
+    return f"{_org_prefix(org_id)}:budget:{_safe(month)}"
+
+
+def tenant_budget_key(org_id: str, tenant_id: str, month: str) -> str:
+    """Return the Redis hash key for a customer's budget in a `yyyy-mm` month."""
+    return f"{_tenant_prefix(org_id, tenant_id)}:budget:{_safe(month)}"
+
+
+def run_budget_key(org_id: str, tenant_id: str, run_id: str) -> str:
+    """Return the Redis hash key for a run's budget, which has no month."""
+    return f"{_tenant_prefix(org_id, tenant_id)}:run:{_safe(run_id)}:budget"
+
+
+def reservation_key(org_id: str, res_id: str) -> str:
+    """Return the Redis hash key for one budget reservation."""
+    return f"{_org_prefix(org_id)}:res:{_safe(res_id)}"
+
+
+def reservation_expiry_key(org_id: str) -> str:
+    """Return the Redis sorted-set key of an organization's reservations by expiry."""
+    return f"{_org_prefix(org_id)}:res-expiry"

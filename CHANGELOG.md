@@ -17,6 +17,7 @@
 
 - Organization API keys, managed with `scripts/org_key.py create|list|revoke --org <id>`. A key works for every customer of its organization on the new `/v1/customers/{tenant_id}/runs` routes: create, list, read and cancel.
 - Run tokens: a run created with an organization key comes with a `run_token`, returned once, that reads that run at `GET /v1/run` until the run ends or the token expires.
+- Budget ledger in the worker: reserves and settles micro-dollars against organization, customer and run limits, with model prices from LiteLLM (ADR 0008). No model call uses it yet, so no budget is enforced.
 - Organizations: a level above tenants, so two organizations can use the same tenant name. Runs, worker log lines, spans and metrics include `org_id`.
 - Runs whose worker died are re-queued automatically once the lease expires, and another worker resumes from the last checkpoint. A run is taken over at most three times, then fails with `error`. Runs that were already stalled before upgrading are not picked up.
 
